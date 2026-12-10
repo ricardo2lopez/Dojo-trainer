@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPC-A-610 Joint Trainer</title>
+<style>
+:root{
+  --bg:#0e1316; --panel:#161d21; --panel2:#1d262b; --line:#2c383e; --ink:#e8eef0; --ink2:#9fb0b6;
+  --accent:#4fb3d9; --target:#2e9d6a; --acc:#7bbf3f; --pi:#e0a324; --def:#d9483b; --pend:#6c7a80;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Helvetica,Arial,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+#ui{position:fixed;top:12px;left:12px;bottom:12px;width:340px;background:rgba(22,29,33,.94);border:1px solid var(--line);border-radius:12px;padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;z-index:5}
+h1{font-size:16px;margin:0;letter-spacing:.02em}
+.sub{font-size:11.5px;color:var(--ink2);margin-top:2px}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.lbl{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);margin-bottom:5px}
+button.seg{flex:1 1 auto;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px 9px;font-size:12.5px;cursor:pointer;min-width:38px}
+button.seg[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#06222e;font-weight:700}
+button.seg:disabled{opacity:.35;cursor:not-allowed}
+select{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px;font-size:13px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.meas{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.meas b{color:var(--ink)}
+#verdict{border-radius:10px;padding:12px;border:2px solid var(--pend);background:rgba(108,122,128,.12)}
+#verdict .v{font-size:20px;font-weight:800;letter-spacing:.02em}
+#verdict .why{font-size:12.5px;color:var(--ink2);margin-top:5px;line-height:1.45}
+#verdict.target{border-color:var(--target);background:rgba(46,157,106,.13)} #verdict.target .v{color:var(--target)}
+#verdict.acceptable{border-color:var(--acc);background:rgba(123,191,63,.12)} #verdict.acceptable .v{color:var(--acc)}
+#verdict.pi{border-color:var(--pi);background:rgba(224,163,36,.13)} #verdict.pi .v{color:var(--pi)}
+#verdict.defect{border-color:var(--def);background:rgba(217,72,59,.13)} #verdict.defect .v{color:var(--def)}
+.ans{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ans button{padding:10px 6px;border-radius:8px;border:2px solid var(--line);background:var(--panel2);color:var(--ink);font-weight:700;font-size:12.5px;cursor:pointer}
+.ans button[data-v=target]{border-color:var(--target)} .ans button[data-v=acceptable]{border-color:var(--acc)}
+.ans button[data-v=pi]{border-color:var(--pi)} .ans button[data-v=defect]{border-color:var(--def)}
+.ans button:disabled{opacity:.45;cursor:default}
+#examFb{font-size:13px;line-height:1.45;min-height:18px}
+#examFb.ok{color:var(--acc)} #examFb.bad{color:var(--def)}
+.score{font-size:12.5px;color:var(--ink2)}
+.xr{display:flex;gap:6px}
+.xr button{flex:1;padding:11px;border-radius:9px;border:0;font-weight:800;font-size:13px;cursor:pointer;background:#e8eef0;color:#0e1316}
+.xr button:disabled{opacity:.35;cursor:not-allowed}
+.note{font-size:11px;color:var(--ink2);line-height:1.45;border-top:1px solid var(--line);padding-top:10px}
+.legend{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--ink2)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+#hide{position:fixed;top:12px;right:12px;z-index:6;background:rgba(22,29,33,.9);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;cursor:pointer}
+#ui.collapsed{display:none}
+#tbl{position:fixed;top:12px;right:56px;width:430px;max-height:calc(100% - 24px);overflow-y:auto;background:rgba(22,29,33,.94);border:1px solid var(--line);border-radius:12px;padding:12px;z-index:5}
+#tbl h2{font-size:13px;margin:0 0 4px;letter-spacing:.04em}
+#tbl .sub{margin-bottom:8px}
+#tbl table{width:100%;border-collapse:collapse;font-size:11.5px}
+#tbl th{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);font-weight:600;padding:5px 4px;border-bottom:1px solid var(--line);cursor:pointer;text-align:left}
+#tbl th.on{color:var(--accent)}
+#tbl td{padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top;cursor:pointer;line-height:1.3}
+#tbl td .lim{color:var(--ink)} #tbl td .now{display:inline-block;margin-top:3px;font-size:10px;font-weight:700;padding:1px 6px;border-radius:9px;color:#0e1316}
+#tbl tr.on td{background:rgba(79,179,217,.12)} #tbl td.con{outline:2px solid var(--accent);outline-offset:-2px}
+#tbl td.feat{color:var(--ink2);width:34%}
+#tbl.collapsed{display:none}
+#gauge{width:100%;height:auto;display:block;border-radius:8px;background:#0b1013}
+@media screen and (max-width:900px){
+  #tbl{display:none}
+}
+@media screen and (max-width:700px){
+  #ui{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:52vh}
+}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<button id="hide">☰</button>
+<div id="tbl"><h2 id="t-tbl"></h2><div class="sub" id="t-tblsub"></div><table id="ctable"></table></div>
+<div id="ui">
+  <div>
+    <h1 id="t-title"></h1>
+    <div class="sub" id="t-sub"></div>
+  </div>
+  <div class="row">
+    <button class="seg" id="lang-es" aria-pressed="true">ES</button>
+    <button class="seg" id="lang-en" aria-pressed="false">EN</button>
+  </div>
+  <div>
+    <div class="lbl" id="t-mode"></div>
+    <div class="row">
+      <button class="seg" id="mode-explore" aria-pressed="true"></button>
+      <button class="seg" id="mode-exam" aria-pressed="false"></button>
+    </div>
+  </div>
+  <div id="exploreBox" style="display:flex;flex-direction:column;gap:12px">
+    <div>
+      <div class="lbl" id="t-type"></div>
+      <div class="row">
+        <button class="seg" id="type-chip" aria-pressed="true"></button>
+        <button class="seg" id="type-gull" aria-pressed="false"></button>
+        <button class="seg" id="type-jlead" aria-pressed="false"></button>
+        <button class="seg" id="type-tht" aria-pressed="false"></button>
+      </div>
+    </div>
+    <div>
+      <div class="lbl" id="t-dim"></div>
+      <select id="dim"></select>
+    </div>
+    <div>
+      <div class="lbl" id="t-class"></div>
+      <div class="row">
+        <button class="seg cls" data-c="1" aria-pressed="false">1</button>
+        <button class="seg cls" data-c="2" aria-pressed="true">2</button>
+        <button class="seg cls" data-c="3" aria-pressed="false">3</button>
+      </div>
+    </div>
+    <div>
+      <div class="lbl" id="t-value"></div>
+      <input type="range" id="slider" min="0" max="1000" value="0">
+      <div class="meas"><span id="measLbl"></span><b id="measVal"></b></div>
+      <canvas id="gauge" width="640" height="190"></canvas>
+    </div>
+  </div>
+  <div id="examBox" style="display:none;flex-direction:column;gap:10px">
+    <div class="score" id="examQ"></div>
+    <div class="ans">
+      <button data-v="target"></button><button data-v="acceptable"></button>
+      <button data-v="pi"></button><button data-v="defect"></button>
+    </div>
+    <div id="examFb"></div>
+    <div class="row"><button class="seg" id="examNext"></button></div>
+    <div class="score" id="examScore"></div>
+  </div>
+  <div id="verdict"><div class="v" id="vText"></div><div class="why" id="vWhy"></div></div>
+  <div class="legend" id="legend"></div>
+  <div class="row">
+    <button class="seg" id="rotL">⟲</button>
+    <button class="seg" id="rotR">⟳</button>
+    <button class="seg" id="resetView"></button>
+    <button class="seg" id="dimToggle" aria-pressed="true"></button>
+  </div>
+  <div class="xr">
+    <button id="btnVR">VR</button>
+    <button id="btnAR">MR</button>
+  </div>
+  <div class="note" id="t-note"></div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { XRControllerModelFactory } from "three/addons/webxr/XRControllerModelFactory.js";
+import { XRHandModelFactory } from "three/addons/webxr/XRHandModelFactory.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
+/* =====================================================================
+   CRITERIA — source: IPC-A-610 (revision noted in CRIT_REV).
+   Each dimension: per class, ordered bands. A band applies when the
+   measured value satisfies its test (le / lt / ge / gt / eq). First
+   matching band wins. null = criterion not loaded yet.
+   ===================================================================== */
+const CRIT_REV = "IPC-A-610D";
+const CRIT = { chip:{}, gull:{}, jlead:{}, tht:{} };   // filled below once the standard is read; J lead and through hole wait for the tables
+const TYPES = ["chip","gull","jlead","tht"];
+
+/* =====================================================================
+   TEXT
+   ===================================================================== */
+const TXT = {
+  es:{
+    title:"IPC-A-610 · Juntas ampliadas", sub:"Entrenador de criterio visual — Quest y PC",
+    mode:"Modo", explore:"Explorar", exam:"Examen", type:"Componente", chip:"Chip rectangular", gull:"Gull-wing",
+    dim:"Característica", cls:"Clase", value:"Mueve la condición",
+    target:"Target", acceptable:"Aceptable", pi:"Indicador de proceso", defect:"Defecto", pending:"Criterio pendiente",
+    pendingWhy:"Falta cargar el valor de esta característica para esta clase.",
+    next:"Siguiente", examQ:(n,c,t,d)=>`Pregunta ${n} · Clase ${c} · ${t} · ${d}`, examPrompt:"Clasifica la junta.",
+    ok:"Correcto.", bad:(v)=>`Incorrecto. Era: ${v}.`, score:(a,b)=>`Aciertos: ${a} de ${b}`,
+    reset:"Vista", dims:"Cotas", note:`Modelos ampliados, no a escala real. Chip y gull-wing: criterios ${CRIT_REV}, tablas 8-2 y 8-5. J-lead y through-hole: geometría lista, criterios pendientes de cargar desde la norma. El cliente exige la revisión J: este piloto se actualizará.`,
+    noXR:"Este navegador no soporta WebXR. Ábrelo en el navegador del Quest.",
+    vrPanelTitle:"IPC-A-610", exitXR:"Salir",
+    jlead:"J-lead", tht:"Through-hole",
+    tbl:"Tabla de filetes por clase", tblsub:"Misma medida, límite distinto en cada clase. Toca una fila o una clase.",
+    feat:"Característica", defGt:"Defecto si >", defLt:"Defecto si <", defOut:"Defecto fuera de", noLim:"Sin límite", allDef:"Siempre defecto",
+    now:"ahora", gaugeT:"Límites por clase en esta medida", grabHint:"Gatillo o pellizco sobre la pieza para tomarla y girarla", resetPos:"Centrar",
+    srcSide:"Lado fuente de soldadura", dstSide:"Lado destino (componente)"
+  },
+  en:{
+    title:"IPC-A-610 · Enlarged joints", sub:"Visual criteria trainer — Quest and PC",
+    mode:"Mode", explore:"Explore", exam:"Exam", type:"Component", chip:"Rectangular chip", gull:"Gull wing",
+    dim:"Feature", cls:"Class", value:"Move the condition",
+    target:"Target", acceptable:"Acceptable", pi:"Process indicator", defect:"Defect", pending:"Criterion pending",
+    pendingWhy:"The value for this feature and class has not been loaded yet.",
+    next:"Next", examQ:(n,c,t,d)=>`Question ${n} · Class ${c} · ${t} · ${d}`, examPrompt:"Classify the joint.",
+    ok:"Correct.", bad:(v)=>`Incorrect. It was: ${v}.`, score:(a,b)=>`Correct: ${a} of ${b}`,
+    reset:"View", dims:"Dimensions", note:`Enlarged models, not to real scale. Chip and gull wing: criteria from ${CRIT_REV}, Tables 8-2 and 8-5. J lead and through hole: geometry ready, criteria pending until loaded from the standard. The customer requires revision J: this pilot will be updated.`,
+    noXR:"This browser does not support WebXR. Open it in the Quest browser.",
+    vrPanelTitle:"IPC-A-610", exitXR:"Exit",
+    jlead:"J lead", tht:"Through hole",
+    tbl:"Fillet table by class", tblsub:"Same measurement, a different limit for each class. Tap a row or a class.",
+    feat:"Feature", defGt:"Defect if >", defLt:"Defect if <", defOut:"Defect outside", noLim:"No limit", allDef:"Always a defect",
+    now:"now", gaugeT:"Class limits for this measurement", grabHint:"Trigger or pinch on the part to grab and turn it", resetPos:"Center",
+    srcSide:"Solder source side", dstSide:"Destination side (component)"
+  }
+};
+let L = "es";
+const t = k => TXT[L][k];
+
+/* =====================================================================
+   GEOMETRY PARAMETERS (mm, model space). y up, x along component, z width
+   ===================================================================== */
+const CHIP = { L:3.2, W:1.6, H:0.6, T:0.5, P:1.8, S:1.4, gap:1.8 };     // P land width, S land length
+CHIP.padIn = CHIP.gap/2; CHIP.padOut = CHIP.gap/2 + CHIP.S;
+const GULL = { bodyX:3.9, bodyZ:4.9, bodyH:1.45, standoff:0.12, Wl:0.42, Tl:0.2, pitch:1.27, n:4,
+               shoulder:0.35, footL:0.85, padW:0.62, padL:1.9 };
+/* SOJ style J lead: the J bottom sits on the land under the body edge */
+const JL = { bodyX:7.6, bodyZ:5.4, bodyH:2.3, standoff:0.7, Wl:0.45, Tl:0.2, pitch:1.27, n:4, jr:0.3, padW:0.65, padL:1.8, exitY:1.55 };
+JL.jx = JL.bodyX/2 + 0.05;                    // x of the J bottom (lowest point)
+JL.padX0 = JL.jx - 0.75; JL.padX1 = JL.padX0 + JL.padL;
+/* plated through hole, board flipped: solder source side up (y = 0), destination side down (y = -Tb) */
+const TH = { Tb:1.6, rb:0.5, rl:0.32, ro:0.95, pitch:2.54, n:3 };
+
+/* Dimension definitions: slider drives one parameter; measure() returns the
+   value that the criterion compares, plus a human label. */
+const DIMS = {
+  chip:{
+    A:{ es:"A · Voladizo lateral", en:"A · Side overhang", range:[0,1.0], def:0,
+        apply:(p,v)=>{p.dz=v;}, measure:p=>{const a=Math.max(0,Math.abs(p.dz)+CHIP.W/2-CHIP.P/2);return {v:100*a/Math.min(CHIP.W,CHIP.P),u:"% min(W,P)",mm:a};} },
+    B:{ es:"B · Voladizo de extremo", en:"B · End overhang", range:[0,1.1], def:0,
+        apply:(p,v)=>{p.dx=v;}, measure:p=>{const b=Math.max(0,CHIP.L/2+p.dx-CHIP.padOut);return {v:b,u:"mm",mm:b,flag:b>0};} },
+    C:{ es:"C · Ancho de junta en el extremo", en:"C · End joint width", range:[0,1.6], def:1.6,
+        apply:(p,v)=>{p.cw=v;}, measure:p=>{const base=Math.min(CHIP.W,CHIP.P);return {v:100*p.cw/base,u:"% min(W,P)",mm:p.cw};} },
+    D:{ es:"D · Largo de junta lateral", en:"D · Side joint length", range:[0,0.5], def:0.5,
+        apply:(p,v)=>{p.dl=v;}, measure:p=>({v:p.dl,u:"mm",mm:p.dl}) },
+    E:{ es:"E · Altura máxima del filete", en:"E · Maximum fillet height", range:[0.45,1.25], def:0.66,
+        apply:(p,v)=>{p.fh=v;}, measure:p=>{const over=p.fh-(p.G+CHIP.H);return {v:p.fh,u:"mm",mm:p.fh,over};} },
+    F:{ es:"F · Altura mínima del filete", en:"F · Minimum fillet height", range:[0,0.7], def:0.45,
+        apply:(p,v)=>{p.fh=v;}, measure:p=>({v:Math.max(0,p.fh-p.G),u:"mm",mm:p.fh,pre:"G + "}) },
+    G:{ es:"G · Espesor de soldadura", en:"G · Solder thickness", range:[0,0.25], def:0.06,
+        apply:(p,v)=>{p.G=v; if(v<0.01){ p.fh=0; p.dl=0; }}, measure:p=>({v:p.G,u:"mm",mm:p.G}) },
+    J:{ es:"J · Traslape en el extremo", en:"J · End overlap", range:[0,0.5], def:0.5,
+        apply:(p,v)=>{p.dx=-(CHIP.T-v)- (CHIP.L/2-CHIP.T-CHIP.padIn) ;}, measure:p=>{const j=overlapJ(p);return {v:100*j/CHIP.T,u:"% T",mm:j};} }
+  },
+  gull:{
+    A:{ es:"A · Voladizo lateral", en:"A · Side overhang", range:[0,0.4], def:0,
+        apply:(p,v)=>{p.dz=v;}, measure:p=>{const a=Math.max(0,Math.abs(p.dz)+GULL.Wl/2-GULL.padW/2);return {v:100*a/GULL.Wl,u:"% W",mm:a};} },
+    B:{ es:"B · Voladizo de punta", en:"B · Toe overhang", range:[0,0.6], def:0,
+        apply:(p,v)=>{p.dx=v;}, measure:p=>{const b=Math.max(0,toeX(p)-padOutX());return {v:b,u:"mm",mm:b,flag:b>0};} },
+    C:{ es:"C · Ancho mínimo de junta", en:"C · Minimum end joint width", range:[0,0.42], def:0.42,
+        apply:(p,v)=>{p.cw=v;}, measure:p=>({v:100*p.cw/GULL.Wl,u:"% W",mm:p.cw}) },
+    D:{ es:"D · Largo mínimo de junta lateral", en:"D · Minimum side joint length", range:[0,0.85], def:0.85,
+        apply:(p,v)=>{p.dl=v;}, measure:p=>({v:p.dl,u:"mm",mm:p.dl,ratioW:p.dl/GULL.Wl}) },
+    E:{ es:"E · Altura máxima del filete de talón", en:"E · Maximum heel fillet height", range:[0.1,0.95], def:0.4,
+        apply:(p,v)=>{p.hh=v;}, measure:p=>({v:p.hh,u:"mm",mm:p.hh,pre:"G + "}) },
+    F:{ es:"F · Altura mínima del filete de talón", en:"F · Minimum heel fillet height", range:[0,0.45], def:0.3,
+        apply:(p,v)=>{p.hh=v;}, measure:p=>({v:p.hh,u:"mm",mm:p.hh,pre:"G + "}) },
+    G:{ es:"G · Espesor de soldadura", en:"G · Solder thickness", range:[0,0.2], def:0.05,
+        apply:(p,v)=>{p.G=v; if(v<0.01) p.noSolder=true;}, measure:p=>({v:p.G,u:"mm",mm:p.G}) }
+  },
+  jlead:{
+    A:{ es:"A · Voladizo lateral", en:"A · Side overhang", range:[0,0.45], def:0,
+        apply:(p,v)=>{p.dz=v;}, measure:p=>{const a=Math.max(0,Math.abs(p.dz)+JL.Wl/2-JL.padW/2);return {v:100*a/JL.Wl,u:"% W",mm:a};} },
+    B:{ es:"B · Voladizo de punta", en:"B · Toe overhang", range:[0,1.2], def:0,
+        apply:(p,v)=>{p.dx=v;}, measure:p=>{const b=Math.max(0,JL.jx+JL.jr+JL.Tl/2+p.dx-JL.padX1);return {v:b,u:"mm",mm:b,flag:b>0};} },
+    C:{ es:"C · Ancho de junta", en:"C · End joint width", range:[0,0.45], def:0.45,
+        apply:(p,v)=>{p.cw=v;}, measure:p=>({v:100*p.cw/JL.Wl,u:"% W",mm:p.cw}) },
+    D:{ es:"D · Largo de junta lateral", en:"D · Side joint length", range:[0,1.2], def:1.0,
+        apply:(p,v)=>{p.dl=v;}, measure:p=>({v:p.dl,u:"mm",mm:p.dl,ratioW:p.dl/JL.Wl}) },
+    E:{ es:"E · Altura máxima del filete", en:"E · Maximum fillet height", range:[0.1,1.6], def:0.6,
+        apply:(p,v)=>{p.fh=v;}, measure:p=>({v:p.fh,u:"mm",mm:p.fh,pre:"G + "}) },
+    F:{ es:"F · Altura mínima del filete", en:"F · Minimum fillet height", range:[0,0.6], def:0.45,
+        apply:(p,v)=>{p.fh=v;}, measure:p=>({v:p.fh,u:"mm",mm:p.fh,pre:"G + "}) },
+    G:{ es:"G · Espesor de soldadura", en:"G · Solder thickness", range:[0,0.2], def:0.05,
+        apply:(p,v)=>{p.G=v; if(v<0.01) p.noSolder=true;}, measure:p=>({v:p.G,u:"mm",mm:p.G}) }
+  },
+  tht:{
+    A:{ es:"A · Mojado circunferencial, lado destino", en:"A · Circumferential wetting, destination side", range:[0,360], def:360,
+        apply:(p,v)=>{p.dst=v;}, measure:p=>({v:p.dst,u:"deg",mm:p.dst}) },
+    B:{ es:"B · Llenado vertical del barril", en:"B · Vertical fill of the barrel", range:[0,100], def:100,
+        apply:(p,v)=>{p.fill=v; if(v<99.5) p.dst=0;}, measure:p=>({v:p.fill,u:"%",mm:TH.Tb*p.fill/100}) },
+    C:{ es:"C · Mojado circunferencial, lado fuente", en:"C · Circumferential wetting, source side", range:[0,360], def:360,
+        apply:(p,v)=>{p.src=v;}, measure:p=>({v:p.src,u:"deg",mm:p.src}) },
+    D:{ es:"D · Land cubierto, lado fuente", en:"D · Land area covered, source side", range:[0,100], def:100,
+        apply:(p,v)=>{p.land=v;}, measure:p=>({v:p.land,u:"%",mm:p.land}) },
+    E:{ es:"E · Protrusión de la terminal", en:"E · Lead protrusion", range:[-0.4,3.0], def:1.2,
+        apply:(p,v)=>{p.prot=v;}, measure:p=>({v:p.prot,u:"mm",mm:p.prot}) }
+  }
+};
+function overlapJ(p){ // right termination vs right land, along x
+  const t0=CHIP.L/2-CHIP.T+p.dx, t1=CHIP.L/2+p.dx;
+  return Math.max(0, Math.min(t1,CHIP.padOut)-Math.max(t0,CHIP.padIn));
+}
+function bodyEdgeX(){ return GULL.bodyX/2; }
+function toeX(p){ return bodyEdgeX()+GULL.shoulder+0.18+GULL.footL+p.dx; }
+function padOutX(){ return bodyEdgeX()+GULL.shoulder+0.18+GULL.footL+0.25; }
+
+function baseParams(type){
+  if(type==="chip") return { dz:0, dx:0, cw:CHIP.W, dl:CHIP.T, fh:0.45, G:0.06 };
+  if(type==="gull") return { dz:0, dx:0, cw:GULL.Wl, dl:GULL.footL, hh:0.3, G:0.05 };
+  if(type==="jlead") return { dz:0, dx:0, cw:JL.Wl, dl:1.0, fh:0.45, G:0.05 };
+  return { dst:360, fill:100, src:360, land:100, prot:1.2 };
+}
+
+
+/* =====================================================================
+   CRITERIA LOADED FROM IPC-A-610D
+   Chip: Table 8-2 and sections 8.2.2.1 to 8.2.2.8
+   Gull wing: Table 8-5 and sections 8.2.5.1 to 8.2.5.7
+   ===================================================================== */
+function capInward(over){ return Math.min(Math.max(0,over)*1.25, CHIP.L/2); }
+const GULL_UPPER_BEND = 0.70;     // heel fillet height (above G) where the upper lead bend is filled
+(function loadCriteria(){
+  const H=CHIP.H, T=CHIP.T, minWP=Math.min(CHIP.W,CHIP.P);
+  const f2 = x=>x.toFixed(2);
+  const all = b=>({1:b,2:b,3:b});
+  // ---------- CHIP ----------
+  const aThr = c=> (c===3?0.25:0.5)*minWP;
+  const chipA = c=>[
+    {when:x=>x<=1e-6, v:"target", es:"Sin voladizo lateral.", en:"No side overhang."},
+    {le:aThr(c), v:"acceptable", es:`El voladizo (A) no pasa de ${c===3?25:50}% del ancho de la terminación (W) o del land (P), el menor: máximo ${f2(aThr(c))} mm.`, en:`Side overhang (A) is not more than ${c===3?25:50}% of termination width (W) or land width (P), whichever is less: maximum ${f2(aThr(c))} mm.`},
+    {v:"defect", es:`El voladizo (A) pasa de ${c===3?25:50}% de W o de P, el menor (${f2(aThr(c))} mm).`, en:`Side overhang (A) is more than ${c===3?25:50}% of W or P, whichever is less (${f2(aThr(c))} mm).`}];
+  CRIT.chip.A = { key:m=>m.mm, 1:chipA(1), 2:chipA(2), 3:chipA(3) };
+  CRIT.chip.B = { key:m=>m.mm, ...all([
+    {when:x=>x<=1e-6, v:"target", es:"Sin voladizo de extremo.", en:"No end overhang."},
+    {v:"defect", es:"La terminación sobresale del land. No se permite en ninguna clase.", en:"The termination overhangs the land. Not permitted in any class."}]) };
+  const cMin = c=> c===3?75:50;
+  const chipC = c=>[
+    {ge:99.5, v:"target", es:"El ancho de la junta es igual al ancho de la terminación o del land, el menor.", en:"End joint width equals termination width or land width, whichever is less."},
+    {ge:cMin(c), v:"acceptable", es:`El ancho de junta (C) es al menos ${cMin(c)}% de W o de P, el menor.`, en:`End joint width (C) is at least ${cMin(c)}% of W or P, whichever is less.`},
+    {v:"defect", es:`El ancho de junta (C) es menor a ${cMin(c)}% de W o de P.`, en:`End joint width (C) is less than ${cMin(c)}% of W or P.`}];
+  CRIT.chip.C = { key:m=>m.v, 1:chipC(1), 2:chipC(2), 3:chipC(3) };
+  CRIT.chip.D = { key:m=>m.mm, ...all([
+    {gt:0.005, v:"acceptable", es:"Hay mojado evidente en el largo de la junta lateral (D).", en:"Wetting is evident along the side joint length (D)."},
+    {v:"defect", es:"No hay mojado evidente en la junta lateral (D).", en:"Wetting is not evident along the side joint (D)."}]) };
+  const eCode = (m,p)=>{ const top=p.G+H, over=p.fh-top;
+    if(p.fh < top-0.03) return 0; if(Math.abs(over)<=0.03) return 1; return capInward(over) <= T ? 2 : 3; };
+  CRIT.chip.E = { key:eCode, ...all([
+    {eq:0, v:"acceptable", es:"El filete no llega a la altura máxima. Aquí no hay problema de máximo; el mínimo se juzga con F.", en:"The fillet is below the maximum height. There is no maximum issue here; the minimum is judged with F."},
+    {eq:1, v:"target", es:"Altura máxima = espesor de soldadura (G) + altura de la terminación (H).", en:"Maximum fillet height equals solder thickness (G) plus termination height (H)."},
+    {eq:2, v:"acceptable", es:"La soldadura puede sobresalir del land o subir sobre el end cap metalizado, siempre que no llegue al cuerpo.", en:"Solder may overhang the land or extend onto the top of the end cap metallization, as long as it does not reach the body."},
+    {eq:3, v:"defect", es:"La soldadura se extiende sobre el cuerpo del componente.", en:"The solder fillet extends onto the top of the component body."}]) };
+  const fMin3 = Math.min(0.25*H, 0.5);
+  const chipF12 = [
+    {gt:0.01, v:"acceptable", es:"Hay mojado evidente en la cara vertical de la terminación.", en:"Wetting is evident on the vertical surface of the termination."},
+    {v:"defect", es:"No hay altura de filete en la cara de la terminación.", en:"No fillet height is evident on the face of the termination."}];
+  CRIT.chip.F = { key:(m,p)=>p.fh-p.G, 1:chipF12, 2:chipF12, 3:[
+    {ge:fMin3, v:"acceptable", es:`Altura mínima (F) = G + 25% H o G + 0.5 mm, el menor: aquí G + ${f2(fMin3)} mm.`, en:`Minimum fillet height (F) is G plus 25% H or G plus 0.5 mm, whichever is less: here G + ${f2(fMin3)} mm.`},
+    {v:"defect", es:`La altura (F) es menor a G + ${f2(fMin3)} mm.`, en:`Fillet height (F) is less than G + ${f2(fMin3)} mm.`}] };
+  CRIT.chip.G = { key:(m,p)=>p.G, ...all([
+    {gt:0.01, v:"acceptable", es:"Filete mojado evidente.", en:"Wetted fillet is evident."},
+    {v:"defect", es:"No hay filete mojado.", en:"No wetted fillet."}]) };
+  CRIT.chip.J = { key:m=>m.mm, ...all([
+    {gt:0.005, v:"acceptable", es:"Hay traslape (J) entre la terminación y el land.", en:"There is overlap contact (J) between the termination and the land."},
+    {v:"defect", es:"No hay traslape (J) entre la terminación y el land.", en:"There is no overlap contact (J) between the termination and the land."}]) };
+
+  // ---------- GULL WING ----------
+  const W=GULL.Wl, Tl=GULL.Tl, Lf=GULL.footL;
+  const gA = c=> Math.min((c===3?0.25:0.5)*W, 0.5);
+  const gullA = c=>[
+    {when:x=>x<=1e-6, v:"target", es:"Sin voladizo lateral.", en:"No side overhang."},
+    {le:gA(c), v:"acceptable", es:`El voladizo (A) no pasa de ${c===3?25:50}% del ancho de la terminal (W) o 0.5 mm, el menor: máximo ${f2(gA(c))} mm.`, en:`Side overhang (A) is not more than ${c===3?25:50}% of lead width (W) or 0.5 mm, whichever is less: maximum ${f2(gA(c))} mm.`},
+    {v:"defect", es:`El voladizo (A) pasa de ${f2(gA(c))} mm.`, en:`Side overhang (A) is more than ${f2(gA(c))} mm.`}];
+  CRIT.gull.A = { key:m=>m.mm, 1:gullA(1), 2:gullA(2), 3:gullA(3) };
+  CRIT.gull.B = { key:m=>m.mm, ...all([
+    {v:"acceptable", es:"El voladizo de punta solo es defecto si viola la distancia eléctrica mínima. Aquí no hay conductor cerca de la punta.", en:"Toe overhang is a defect only when it violates minimum electrical clearance. Here there is no conductor near the toe."}]) };
+  const gC = c=> c===3?75:50;
+  const gullC = c=>[
+    {ge:99.5, v:"target", es:"El ancho de junta es igual o mayor al ancho de la terminal.", en:"End joint width is equal to or greater than lead width."},
+    {ge:gC(c), v:"acceptable", es:`El ancho de junta (C) es al menos ${gC(c)}% del ancho de la terminal (W).`, en:`End joint width (C) is at least ${gC(c)}% of lead width (W).`},
+    {v:"defect", es:`El ancho de junta (C) es menor a ${gC(c)}% de W.`, en:`End joint width (C) is less than ${gC(c)}% of W.`}];
+  CRIT.gull.C = { key:m=>m.v, 1:gullC(1), 2:gullC(2), 3:gullC(3) };
+  const d1 = Math.min(W,0.5), d23 = Lf>=3*W ? 3*W : 0.75*Lf;
+  const gullD1 = [
+    {ge:d1, v:"acceptable", es:`Largo de junta lateral (D) igual al ancho de la terminal (W) o 0.5 mm, el menor: mínimo ${f2(d1)} mm.`, en:`Side joint length (D) is equal to lead width (W) or 0.5 mm, whichever is less: minimum ${f2(d1)} mm.`},
+    {v:"defect", es:`El largo (D) es menor a ${f2(d1)} mm.`, en:`Side joint length (D) is less than ${f2(d1)} mm.`}];
+  const gullD23 = [
+    {ge:d23, v:"acceptable", es:`El pie mide menos de 3 W, así que D debe ser al menos 75% del largo del pie (L): mínimo ${f2(d23)} mm.`, en:`The foot is shorter than 3 W, so D must be at least 75% of foot length (L): minimum ${f2(d23)} mm.`},
+    {v:"defect", es:`El largo (D) es menor a 75% de L (${f2(d23)} mm).`, en:`Side joint length (D) is less than 75% of L (${f2(d23)} mm).`}];
+  CRIT.gull.D = { key:m=>m.mm, 1:gullD1, 2:gullD23, 3:gullD23 };
+  CRIT.gull.E = { key:(m,p)=>p.hh, ...all([
+    {le:Tl, v:"acceptable", es:"El filete de talón no pasa del espesor de la terminal. No hay problema de máximo; el mínimo se juzga con F.", en:"The heel fillet does not rise above lead thickness. There is no maximum issue here; the minimum is judged with F."},
+    {lt:GULL_UPPER_BEND, v:"target", es:"El filete de talón sube arriba del espesor de la terminal pero no llena el doblez superior, y no toca el cuerpo.", en:"The heel fillet extends above lead thickness but does not fill the upper lead bend, and does not contact the body."},
+    {v:"acceptable", es:"Llena el doblez y puede tocar el cuerpo: aceptable en SOIC o SOT de plástico. En cuerpo cerámico o metálico no debe tocarlo.", en:"It fills the bend and may touch the body: acceptable on a plastic SOIC or SOT. On a ceramic or metal body it must not touch."}]) };
+  const gullF = (thr,txtEs,txtEn,defEs,defEn)=>[{ge:thr,v:"acceptable",es:txtEs,en:txtEn},{v:"defect",es:defEs,en:defEn}];
+  CRIT.gull.F = { key:(m,p)=>p.hh,
+    1:gullF(0.011,"Hay filete mojado evidente en el talón.","A wetted heel fillet is evident.","No hay filete mojado evidente.","A wetted fillet is not evident."),
+    2:gullF(0.5*Tl,`Altura mínima de talón (F) = G + 50% del espesor de la terminal (T): G + ${f2(0.5*Tl)} mm.`,`Minimum heel fillet height (F) is G plus 50% of lead thickness (T): G + ${f2(0.5*Tl)} mm.`,`F es menor a G + 50% T (${f2(0.5*Tl)} mm).`,`F is less than G plus 50% T (${f2(0.5*Tl)} mm).`),
+    3:gullF(Tl,`Altura mínima de talón (F) = G + espesor de la terminal (T): G + ${f2(Tl)} mm.`,`Minimum heel fillet height (F) is G plus lead thickness (T): G + ${f2(Tl)} mm.`,`F es menor a G + T (${f2(Tl)} mm).`,`F is less than G plus T (${f2(Tl)} mm).`) };
+  CRIT.gull.G = { key:(m,p)=>p.G, ...all([
+    {gt:0.01, v:"acceptable", es:"Filete mojado evidente.", en:"Wetted fillet is evident."},
+    {v:"defect", es:"No hay filete mojado.", en:"No wetted fillet."}]) };
+})();
+
+/* =====================================================================
+   VERDICT ENGINE
+   ===================================================================== */
+const VKEYS = ["target","acceptable","pi","defect"];
+function test(b,v){
+  if(b.le!==undefined) return v<=b.le+1e-9;
+  if(b.lt!==undefined) return v< b.lt-1e-9;
+  if(b.ge!==undefined) return v>=b.ge-1e-9;
+  if(b.gt!==undefined) return v> b.gt+1e-9;
+  if(b.eq!==undefined) return Math.abs(v-b.eq)<1e-9;
+  if(b.when) return b.when(v);
+  return true;
+}
+function verdictFor(type, dimKey, cls, p){
+  if(!DIMS[type] || !DIMS[type][dimKey]) return { v:"pending", m:{v:0,u:"mm",mm:0}, why:null };
+  const spec = CRIT[type] && CRIT[type][dimKey];
+  const m = DIMS[type][dimKey].measure(p);
+  if(!spec || !spec[cls]) return { v:"pending", m, why:null };
+  const key = spec.key ? spec.key(m,p) : m.v;
+  for(const b of spec[cls]){ if(test(b,key)) return { v:b.v, m, why:b[L]||b.es||"" }; }
+  return { v:"pending", m, why:null };
+}
+
+/* =====================================================================
+   THREE SETUP
+   ===================================================================== */
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true, preserveDrawingBuffer:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.localClippingEnabled = true;
+renderer.xr.enabled = true;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const BG = new THREE.Color(0x0e1316);
+scene.background = BG;
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.06).texture;
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.01, 50);
+const HOME = { pos:new THREE.Vector3(0.38,1.52,0.05), tgt:new THREE.Vector3(0,1.1,-0.6) };
+function homePos(){ const f = innerWidth/innerHeight < 1 ? 2.1 : 1; return HOME.tgt.clone().add(HOME.pos.clone().sub(HOME.tgt).multiplyScalar(f)); }
+camera.position.copy(homePos());
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(HOME.tgt); controls.enableDamping = true; controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334044, 0.45));
+const dl = new THREE.DirectionalLight(0xffffff, 1.9); dl.position.set(-0.6,2.4,0.6);
+dl.castShadow = true; dl.shadow.mapSize.set(2048,2048);
+Object.assign(dl.shadow.camera, { left:-0.7, right:0.7, top:0.7, bottom:-0.7, near:0.5, far:4 });
+dl.shadow.bias = -0.0003; dl.shadow.normalBias = 0.01; dl.shadow.radius = 3;
+scene.add(dl); dl.target.position.set(0,1.1,-0.6); scene.add(dl.target);
+const fillL = new THREE.DirectionalLight(0xdfe8ff, 0.5); fillL.position.set(1.2,2.2,-1.4); scene.add(fillL);
+
+/* world anchor: model sits above an ESD bench mat in front of the user */
+const anchor = new THREE.Group(); anchor.position.set(0,1.1,-0.6); scene.add(anchor);
+const turntable = new THREE.Group(); anchor.add(turntable);
+const SCALE = 0.085;                 // metres per model-mm (enlargement)
+const model = new THREE.Group(); model.scale.setScalar(SCALE); turntable.add(model);
+
+/* ---------- procedural textures ---------- */
+function cnv(w,h){ const c=document.createElement("canvas"); c.width=w; c.height=h; return [c,c.getContext("2d")]; }
+function addNoise(ctx,w,h,amp){ const id=ctx.getImageData(0,0,w,h), d=id.data; for(let i=0;i<d.length;i+=4){ const n=(Math.random()-0.5)*amp; d[i]+=n; d[i+1]+=n; d[i+2]+=n; } ctx.putImageData(id,0,0); }
+function ctex(c,srgb=true){ const t=new THREE.CanvasTexture(c); if(srgb) t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8; return t; }
+/* satin grain of lead free solder and tin plating, as a tiling normal map */
+function grainNormal(size, strength){
+  const [c,x]=cnv(size,size); const h=new Float32Array(size*size);
+  for(let i=0;i<h.length;i++) h[i]=Math.random();
+  for(let pass=0;pass<2;pass++) for(let y=0;y<size;y++) for(let q=0;q<size;q++){ const i=y*size+q; h[i]=(h[i]+h[y*size+((q+1)%size)]+h[((y+1)%size)*size+q])/3; }
+  const id=x.createImageData(size,size);
+  for(let y=0;y<size;y++) for(let q=0;q<size;q++){ const i=y*size+q, dx=h[y*size+((q+1)%size)]-h[i], dy=h[((y+1)%size)*size+q]-h[i];
+    id.data[i*4]=128+dx*strength; id.data[i*4+1]=128+dy*strength; id.data[i*4+2]=255; id.data[i*4+3]=255; }
+  x.putImageData(id,0,0); const t=ctex(c,false); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t;
+}
+const GRAIN = grainNormal(256,220); GRAIN.repeat.set(3,3);
+function markMat(w,h,lines,base,ink,dot){
+  const px=90; const [c,x]=cnv(Math.round(w*px),Math.round(h*px)); x.fillStyle=base; x.fillRect(0,0,c.width,c.height); addNoise(x,c.width,c.height,14);
+  x.fillStyle=ink; x.textAlign="center"; x.textBaseline="middle";
+  lines.forEach((l,i)=>{ x.font=`${Math.round(l.s*px)}px Arial`; x.fillText(l.t,c.width/2,c.height/2+(i-(lines.length-1)/2)*l.s*px*1.25); });
+  if(dot){ x.fillStyle="#0b0b0c"; x.beginPath(); x.arc(dot[0]*px,dot[1]*px,dot[2]*px,0,7); x.fill(); }
+  return new THREE.MeshStandardMaterial({ map:ctex(c), roughness:0.55 });
+}
+
+/* materials */
+const MAT = {
+  pad:   new THREE.MeshPhysicalMaterial({ color:0xe3bd6c, roughness:0.28, metalness:1.0 }),
+  solder:new THREE.MeshPhysicalMaterial({ color:0xd2d5d8, roughness:0.2, metalness:1.0, normalMap:GRAIN, normalScale:new THREE.Vector2(0.08,0.08) }),
+  term:  new THREE.MeshPhysicalMaterial({ color:0xb4b7ba, roughness:0.45, metalness:1.0, normalMap:GRAIN, normalScale:new THREE.Vector2(0.25,0.25) }),
+  ceramic:new THREE.MeshStandardMaterial({ color:0xece6d6, roughness:0.7 }),
+  epoxy: new THREE.MeshStandardMaterial({ color:0x17181a, roughness:0.62 }),
+  lead:  new THREE.MeshPhysicalMaterial({ color:0xb4b7ba, roughness:0.45, metalness:1.0, normalMap:GRAIN, normalScale:new THREE.Vector2(0.25,0.25) }),
+  copperCut: new THREE.MeshStandardMaterial({ color:0x8c6a52, roughness:0.5, metalness:1.0 }),
+  fr4:   new THREE.MeshStandardMaterial({ color:0xb9b28a, roughness:0.85 }),
+  ghost: new THREE.MeshBasicMaterial({ color:0x4fb3d9, transparent:true, opacity:0.18, depthWrite:false })
+};
+const KEEP = new Set(Object.values(MAT));       // shared materials are never disposed
+MAT.chipTop = markMat(CHIP.L-2*CHIP.T, CHIP.W, [{t:"103",s:0.6}], "#18191b", "#e8e8e2"); KEEP.add(MAT.chipTop);
+MAT.soicTop = markMat(GULL.bodyX, GULL.bodyZ, [{t:"LM358",s:0.6},{t:"2347 A",s:0.45}], "#151618", "#8f9294", [0.5, GULL.bodyZ-0.5, 0.25]); KEEP.add(MAT.soicTop);
+MAT.sojTop  = markMat(JL.bodyX, JL.bodyZ, [{t:"MT4C1004",s:0.75},{t:"DJ-6 0219",s:0.55}], "#141517", "#8e9193", [0.6, JL.bodyZ-0.6, 0.3]); KEEP.add(MAT.sojTop);
+MAT.thtBody = new THREE.MeshStandardMaterial({ color:0xc9a77a, roughness:0.6 }); KEEP.add(MAT.thtBody);
+const ESDMAT = (()=>{ const [c,x]=cnv(512,512); x.fillStyle="#35546d"; x.fillRect(0,0,512,512); addNoise(x,512,512,18); const t=ctex(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(4,4); return t; })();
+const bench = new THREE.Mesh(new THREE.PlaneGeometry(3,2), new THREE.MeshStandardMaterial({ map:ESDMAT, roughness:0.95 }));
+bench.rotation.x = -Math.PI/2; bench.position.set(0, 1.1-0.4, -0.6); bench.receiveShadow = true; scene.add(bench);
+
+/* solder mask board with copper traces under the mask, silkscreen and a little flux residue.
+   pads: [[x0,z0,x1,z1],...] in board mm, used to route traces outward and to draw the silkscreen outline */
+const BOARD_CACHE = {};
+function boardMaterial(key, w, d, cx, draw){
+  if(BOARD_CACHE[key]) return BOARD_CACHE[key];
+  const PX=60, [c,x]=cnv(Math.round(w*PX),Math.round(d*PX)), [hc,hx]=cnv(c.width,c.height);
+  x.fillStyle="#124a2b"; x.fillRect(0,0,c.width,c.height); hx.fillStyle="#000"; hx.fillRect(0,0,c.width,c.height);
+  const M=(px,pz)=>[(px-cx+w/2)*PX,(pz+d/2)*PX];
+  const api = {
+    trace(pts,tw=0.3){ for(const [ctx,col] of [[x,"#1b5e36"],[hx,"#fff"]]){ ctx.strokeStyle=col; ctx.lineWidth=tw*PX; ctx.lineCap="round"; ctx.lineJoin="round"; ctx.beginPath(); pts.forEach((q,i)=>{ const [u,v]=M(q[0],q[1]); i?ctx.lineTo(u,v):ctx.moveTo(u,v); }); ctx.stroke(); } },
+    rect(px,pz,rw,rd){ x.strokeStyle="#eef0ea"; x.lineWidth=0.13*PX; const [u,v]=M(px-rw/2,pz-rd/2); x.strokeRect(u,v,rw*PX,rd*PX); },
+    text(t,px,pz,sz=0.8){ x.fillStyle="#eef0ea"; x.font=`600 ${sz*PX}px Arial`; x.textAlign="center"; x.textBaseline="middle"; const [u,v]=M(px,pz); x.fillText(t,u,v); },
+    dot(px,pz,r=0.25){ x.fillStyle="#eef0ea"; const [u,v]=M(px,pz); x.beginPath(); x.arc(u,v,r*PX,0,7); x.fill(); },
+    flux(px,pz,r){ const [u,v]=M(px,pz); for(let k=0;k<10;k++){ const uu=u+(Math.random()-0.5)*r*PX, vv=v+(Math.random()-0.5)*r*PX, rr=(0.3+Math.random()*0.5)*r*PX; const g=x.createRadialGradient(uu,vv,0,uu,vv,rr); g.addColorStop(0,"rgba(190,140,50,0.18)"); g.addColorStop(1,"rgba(190,140,50,0)"); x.fillStyle=g; x.fillRect(0,0,c.width,c.height); } }
+  };
+  draw(api); addNoise(x,c.width,c.height,7);
+  const m = new THREE.MeshPhysicalMaterial({ map:ctex(c), bumpMap:ctex(hc,false), bumpScale:0.6, roughness:0.55, clearcoat:0.2, clearcoatRoughness:0.4, envMapIntensity:0.35 });
+  KEEP.add(m); return (BOARD_CACHE[key]=m);
+}
+function boardMesh(mat, w, d, th, cx){
+  const g = new THREE.Mesh(new THREE.BoxGeometry(w,th,d), [MAT.fr4,MAT.fr4,mat,MAT.fr4,MAT.fr4,MAT.fr4]);
+  g.position.set(cx,-th/2,0); g.receiveShadow = true; return g;
+}
+
+/* =====================================================================
+   SOLDER SHAPES
+   ===================================================================== */
+// concave meniscus profile in (u,v): reach r along the land, height h up the face
+function meniscusShape(r,h,full=0.32){
+  const s = new THREE.Shape();
+  s.moveTo(0,0); s.lineTo(Math.max(r,1e-3),0);
+  s.quadraticCurveTo(r*full, h*full, 0, Math.max(h,1e-3));
+  s.lineTo(0,0);
+  return s;
+}
+/* extrusion with rounded edges that keeps the exact footprint (bevel inward), optional taper:
+   the width narrows with height so the sides read as a wetted meniscus */
+function extrudeMesh(shape, depth, mat, taper){
+  depth = Math.max(depth,1e-3);
+  const r = Math.min(0.03, depth/5);
+  const g = new THREE.ExtrudeGeometry(shape, { depth:Math.max(depth-2*r,1e-4), bevelEnabled:r>0.002, bevelThickness:r, bevelSize:r, bevelOffset:-r, bevelSegments:3, curveSegments:18 });
+  g.translate(0,0,r);
+  if(taper){
+    const a=g.attributes.position, c=depth/2;
+    for(let i=0;i<a.count;i++){ const k=Math.min(1,Math.max(0,a.getY(i)/taper[1])); a.setZ(i, c+(a.getZ(i)-c)*(1-k*(1-taper[0]))); }
+  }
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, mat);
+}
+function box(w,h,d,mat){ return new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat); }
+function rbox(w,h,d,mat,r){ return new THREE.Mesh(new RoundedBoxGeometry(w,h,d,3,Math.min(r,w/2-1e-4,h/2-1e-4,d/2-1e-4)), mat); }
+/* bent lead ribbon: centerline path in (x,y), thickness t, extruded across z by width w */
+function ribbonMesh(path, t, w, mat){
+  const pts = path.getSpacedPoints(70), up=[], dn=[];
+  for(let i=0;i<pts.length;i++){
+    const a=pts[Math.max(0,i-1)], b=pts[Math.min(pts.length-1,i+1)];
+    const tx=b.x-a.x, ty=b.y-a.y, L=Math.hypot(tx,ty)||1, nx=-ty/L, ny=tx/L;
+    up.push(new THREE.Vector2(pts[i].x+nx*t/2, pts[i].y+ny*t/2)); dn.push(new THREE.Vector2(pts[i].x-nx*t/2, pts[i].y-ny*t/2));
+  }
+  const m = extrudeMesh(new THREE.Shape([...up, ...dn.reverse()]), w, mat);
+  m.geometry.translate(0,0,-w/2); return m;
+}
+
+/* =====================================================================
+   BUILDERS
+   ===================================================================== */
+const DIMLINES = new THREE.Group();
+function clearGroup(g){ while(g.children.length){ const c=g.children.pop(); c.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material && o.material.map) o.material.map.dispose(); }); } }
+
+function buildChip(p, dimKey){
+  const g = new THREE.Group();
+  const bm = boardMaterial("chip", 9, 6, 0, b=>{
+    b.trace([[-CHIP.padOut,0],[-4.5,0]],0.5); b.trace([[CHIP.padOut,0],[3.4,0],[4.5,1.2]],0.5);
+    b.rect(0,0,2*CHIP.padOut+0.7,CHIP.P+0.9); b.text("R12",0,-2.15,0.75);
+    b.flux(CHIP.padOut+0.3,0.2,1.2); b.flux(-CHIP.padOut-0.3,-0.3,1.0);
+  });
+  g.add(boardMesh(bm, 9, 6, 0.4, 0));
+  const padT = 0.035;
+  for(const s of [-1,1]){
+    const pad = rbox(CHIP.S,padT,CHIP.P,MAT.pad,0.012); pad.position.set(s*(CHIP.padIn+CHIP.S/2),padT/2,0); g.add(pad);
+  }
+  const y0 = padT;                       // land top
+  const comp = new THREE.Group(); comp.position.set(p.dx, y0+p.G, p.dz); g.add(comp);
+  const bodyLen = CHIP.L-2*CHIP.T;
+  const body = rbox(bodyLen+0.02, CHIP.H-0.01, CHIP.W-0.01, MAT.ceramic, 0.03); body.position.y=CHIP.H/2; comp.add(body);
+  const coat = box(bodyLen, 0.02, CHIP.W-0.08, [MAT.epoxy,MAT.epoxy,MAT.chipTop,MAT.epoxy,MAT.epoxy,MAT.epoxy]); coat.position.y = CHIP.H+0.002; comp.add(coat);
+  for(const s of [-1,1]){
+    const tm = rbox(CHIP.T, CHIP.H+0.004, CHIP.W+0.004, MAT.term, 0.05); tm.position.set(s*(CHIP.L/2-CHIP.T/2), CHIP.H/2, 0); comp.add(tm);
+  }
+  // solder at each end
+  for(const s of [-1,1]){
+    const endX = s*(CHIP.L/2) + p.dx;                  // outer face of termination (world x in model)
+    const landEnd = s*CHIP.padOut;
+    const reach = Math.max(0, (landEnd-endX)*s);      // land beyond termination face
+    const zc = p.dz, half = p.cw/2;
+    const z0 = Math.max(zc-half, -CHIP.P/2), z1 = Math.min(zc+half, CHIP.P/2);
+    const cw = Math.max(0, z1-z0);
+    if(cw>1e-3){
+      const tStart = s*(CHIP.L/2 - p.dl) + p.dx;
+      const ux0 = Math.max(Math.min(tStart,endX), -1e9), ux1 = Math.max(tStart,endX);
+      const lx0 = Math.max(Math.min(ux0,ux1), Math.min(s*CHIP.padIn, landEnd)), lx1 = Math.min(Math.max(ux0,ux1), Math.max(s*CHIP.padIn, landEnd));
+      if(p.G>0.003 && lx1-lx0>1e-3){
+        const u = box(lx1-lx0, p.G, cw, MAT.solder); u.position.set((lx0+lx1)/2, y0+p.G/2, (z0+z1)/2); g.add(u);
+      }
+      const h = Math.min(p.fh, p.G+CHIP.H);
+      if(reach>1e-3 && h>0.01){
+        const r = Math.min(reach, 0.25+0.9*h);
+        const m = extrudeMesh(meniscusShape(r,h), cw, MAT.solder, [0.9,h]);
+        m.position.set(endX, y0, z0); m.scale.x = s; g.add(m);
+      }
+      const over = p.fh-(p.G+CHIP.H);
+      if(over>0.005){
+        const inward = Math.max(0.02, capInward(over));
+        const capShape = new THREE.Shape();
+        capShape.moveTo(0,0); capShape.lineTo(inward,0);
+        capShape.quadraticCurveTo(inward*0.35, over*1.15, 0, over);
+        capShape.lineTo(0,0);
+        const cap = extrudeMesh(capShape, cw, MAT.solder);
+        cap.position.set(endX, y0+p.G+CHIP.H, z0); cap.scale.x = -s; g.add(cap);
+        const bh = p.G+CHIP.H+over;
+        const bulge = extrudeMesh(meniscusShape(Math.min(reach,0.25+0.9*h)+over*0.4, bh, 0.62), cw, MAT.solder, [0.92,bh]);
+        bulge.position.set(endX, y0, z0); bulge.scale.x = s; g.add(bulge);
+      }
+    }
+  }
+  annotateChip(p, dimKey, y0);
+  return g;
+}
+
+function buildGull(p, dimKey){
+  const g = new THREE.Group();
+  const zs = []; for(let i=0;i<GULL.n;i++) zs.push((i-(GULL.n-1)/2)*GULL.pitch);
+  const bm = boardMaterial("gull", 10, 7, 1.2, b=>{
+    for(const z of zs) b.trace([[padOutX(),z],[padOutX()+1.2,z],[6.2,z*1.6]],0.25);
+    b.rect(0,0,GULL.bodyX+0.4,GULL.bodyZ+0.4); b.dot(-GULL.bodyX/2-0.5,-GULL.bodyZ/2+0.3); b.text("U3",-1.0,-3.0,0.75);
+    b.flux(padOutX()-0.6,0,3.2);
+  });
+  g.add(boardMesh(bm, 10, 7, 0.4, 1.2));
+  const padT = 0.035, y0 = padT;
+  const footStart = bodyEdgeX()+GULL.shoulder+0.18;
+  for(const z of zs){
+    const pad = rbox(GULL.padL, padT, GULL.padW, MAT.pad, 0.012);
+    pad.position.set(padOutX()-GULL.padL/2, padT/2, z); g.add(pad);
+  }
+  const comp = new THREE.Group(); comp.position.set(p.dx, 0, p.dz); g.add(comp);
+  const footY = y0+p.G;                                  // underside of foot
+  const bodyY0 = footY + GULL.standoff + 0.05;
+  const body = new THREE.Mesh(new RoundedBoxGeometry(GULL.bodyX, GULL.bodyH, GULL.bodyZ, 3, 0.08), [MAT.epoxy,MAT.epoxy,MAT.soicTop,MAT.epoxy,MAT.epoxy,MAT.epoxy]);
+  body.position.set(0, bodyY0+GULL.bodyH/2, 0); comp.add(body);
+  const exitY = bodyY0 + GULL.bodyH*0.42;
+  const x1 = bodyEdgeX()+GULL.shoulder, x2 = footStart, y2 = footY+GULL.Tl/2;
+  const path = new THREE.Path();
+  path.moveTo(bodyEdgeX()-0.15, exitY); path.lineTo(x1-0.1, exitY);
+  path.quadraticCurveTo(x1, exitY, x1+0.05, exitY-0.12);
+  path.lineTo(x2-0.1, y2+0.1); path.quadraticCurveTo(x2-0.04, y2, x2+0.08, y2); path.lineTo(x2+GULL.footL, y2);
+  for(const z of zs){
+    const lead = ribbonMesh(path, GULL.Tl, GULL.Wl, MAT.lead); lead.position.z = z; comp.add(lead);
+  }
+  for(const z of (p.noSolder?[]:zs)){
+    const zl = z+p.dz;
+    const pz0 = z-GULL.padW/2, pz1 = z+GULL.padW/2;
+    const z0 = Math.max(zl-p.cw/2, pz0), z1 = Math.min(zl+p.cw/2, pz1);
+    const cw = Math.max(0, z1-z0);
+    if(cw<1e-3) continue;
+    const fx0 = footStart+p.dx, fx1 = fx0+GULL.footL;
+    const padX0 = padOutX()-GULL.padL, padX1 = padOutX();
+    const wx0 = Math.max(fx0, padX0), wx1 = Math.min(fx0+p.dl, fx1, padX1);
+    if(p.G>0.003 && wx1-wx0>1e-3){
+      const u = box(wx1-wx0, p.G, cw, MAT.solder); u.position.set((wx0+wx1)/2, y0+p.G/2, (z0+z1)/2); g.add(u);
+    }
+    if(wx1-wx0>1e-3){
+      for(const sgn of [-1,1]){
+        const edge = sgn<0 ? Math.max(z0, zl-GULL.Wl/2) : Math.min(z1, zl+GULL.Wl/2);
+        const room = sgn<0 ? edge-pz0 : pz1-edge;
+        const sideShape = meniscusShape(Math.max(0.02,Math.min(room,0.12)), p.G+GULL.Tl*0.75);
+        const sm = extrudeMesh(sideShape, wx1-wx0, MAT.solder);
+        if(sgn>0){ sm.rotation.set(0,-Math.PI/2,0); sm.position.set(wx1, y0, edge); }
+        else     { sm.rotation.set(0, Math.PI/2,0); sm.position.set(wx0, y0, edge); }
+        g.add(sm);
+      }
+      const toeRoom = padX1 - fx1;
+      if(toeRoom>0.02 && p.dl>=GULL.footL-1e-3){
+        const th = p.G+GULL.Tl*0.6;
+        const tm = extrudeMesh(meniscusShape(Math.min(toeRoom,0.2), th), cw, MAT.solder, [0.85,th]);
+        tm.position.set(fx1, y0, z0); g.add(tm);
+      }
+    }
+    const heelRoom = fx0 - padX0;
+    if(p.hh>0.01 && p.dl>0.05){
+      const hgt = p.G + p.hh;
+      const reach = Math.max(0.05, Math.min(heelRoom+0.0, 0.18+0.55*p.hh));
+      const hm = extrudeMesh(meniscusShape(reach, hgt, 0.4), cw, MAT.solder, [0.85,hgt]);
+      hm.position.set(fx0, y0, z0); hm.scale.x = -1; g.add(hm);
+      if(p.hh > GULL.Tl*1.5){
+        const climb = Math.min(p.hh, exitYFor(p)-y0);
+        const kneeShape = new THREE.Shape();
+        kneeShape.moveTo(0,0); kneeShape.lineTo(0.22+climb*0.2,0); kneeShape.quadraticCurveTo(0.05,climb*0.6,0,climb); kneeShape.lineTo(0,0);
+        const km = extrudeMesh(kneeShape, cw, MAT.solder, [0.85,climb]);
+        km.position.set(fx0+0.05, y0+p.G, z0); km.scale.x = -1; g.add(km);
+      }
+    }
+  }
+  annotateGull(p, dimKey, y0);
+  return g;
+}
+function exitYFor(p){ return 0.035+p.G+GULL.standoff+0.05+GULL.bodyH*0.42; }
+
+/* ---------- J lead (SOJ). Lead row on the +x side, J bottom on the land under the body edge ---------- */
+function jOuterX(p){ return JL.jx+JL.jr+JL.Tl/2+p.dx; }       // outer face of the J (toe side)
+function buildJ(p, dimKey){
+  const g = new THREE.Group();
+  const zs = []; for(let i=0;i<JL.n;i++) zs.push((i-(JL.n-1)/2)*JL.pitch);
+  const bm = boardMaterial("jlead", 11, 7.5, 1.2, b=>{
+    for(const z of zs) b.trace([[JL.padX1,z],[JL.padX1+1.0,z],[6.7,z*1.5]],0.25);
+    b.rect(0,0,JL.bodyX+0.4,JL.bodyZ+0.4); b.dot(-JL.bodyX/2-0.4,-JL.bodyZ/2+0.3); b.text("U7",-2.0,-3.25,0.75);
+    b.flux(JL.jx+0.3,0,3.4);
+  });
+  g.add(boardMesh(bm, 11, 7.5, 0.4, 1.2));
+  const padT = 0.035, y0 = padT;
+  for(const z of zs){ const pad = rbox(JL.padL, padT, JL.padW, MAT.pad, 0.012); pad.position.set((JL.padX0+JL.padX1)/2, padT/2, z); g.add(pad); }
+  const comp = new THREE.Group(); comp.position.set(p.dx, 0, p.dz); g.add(comp);
+  const footY = y0 + p.G, yb = footY + JL.Tl/2;
+  const body = new THREE.Mesh(new RoundedBoxGeometry(JL.bodyX, JL.bodyH, JL.bodyZ, 3, 0.1), [MAT.epoxy,MAT.epoxy,MAT.sojTop,MAT.epoxy,MAT.epoxy,MAT.epoxy]);
+  body.position.set(0, footY + JL.standoff + JL.bodyH/2, 0); comp.add(body);
+  const yE = footY + JL.exitY, xo = JL.jx + JL.jr, xi = JL.jx - JL.jr;
+  const path = new THREE.Path();
+  path.moveTo(JL.bodyX/2-0.15, yE); path.lineTo(xo-0.2, yE); path.quadraticCurveTo(xo, yE, xo, yE-0.2);
+  path.lineTo(xo, yb+JL.jr); path.quadraticCurveTo(xo, yb, JL.jx, yb); path.quadraticCurveTo(xi, yb, xi, yb+JL.jr); path.lineTo(xi, yb+JL.jr+0.22);
+  for(const z of zs){ const lead = ribbonMesh(path, JL.Tl, JL.Wl, MAT.lead); lead.position.z = z; comp.add(lead); }
+  for(const z of (p.noSolder?[]:zs)){
+    const zl = z+p.dz, pz0 = z-JL.padW/2, pz1 = z+JL.padW/2;
+    const z0 = Math.max(zl-p.cw/2, pz0), z1 = Math.min(zl+p.cw/2, pz1), cw = Math.max(0,z1-z0);
+    if(cw<1e-3) continue;
+    const jxw = JL.jx + p.dx;
+    // contact under the J along the side joint length D
+    const wx0 = Math.max(jxw-p.dl/2, JL.padX0), wx1 = Math.min(jxw+p.dl/2, JL.padX1);
+    if(p.G>0.003 && wx1-wx0>1e-3){ const u = box(wx1-wx0, p.G, cw, MAT.solder); u.position.set((wx0+wx1)/2, y0+p.G/2, (z0+z1)/2); g.add(u); }
+    if(p.dl<0.05 || p.fh<0.01) continue;
+    const bodyGap = JL.standoff;                                    // from the J bottom to the body
+    // outer fillet: on the outside of the J, toward the toe end of the land
+    const oX = jOuterX(p), oRoom = JL.padX1 - oX;
+    const hO = Math.min(p.G + p.fh, p.G + bodyGap + 0.25);
+    if(oRoom > 0.02){ const m = extrudeMesh(meniscusShape(Math.min(oRoom, 0.2+0.55*hO), hO, 0.36), cw, MAT.solder, [0.85,hO]); m.position.set(oX, y0, z0); g.add(m); }
+    // inner fillet: under the body, smaller
+    const iX = JL.jx - JL.jr - JL.Tl/2 + p.dx, iRoom = iX - JL.padX0;
+    const hI = Math.min(p.G + p.fh*0.6, p.G + bodyGap*0.8);
+    if(iRoom > 0.02){ const m = extrudeMesh(meniscusShape(Math.min(iRoom, 0.15+0.4*hI), hI, 0.36), cw, MAT.solder, [0.85,hI]); m.position.set(iX, y0, z0); m.scale.x = -1; g.add(m); }
+    // fill between the J legs where the curve meets the land
+    const fill = new THREE.Shape(); const fr = JL.jr*0.95, fh = Math.min(p.G + JL.jr*0.9, p.G + p.fh);
+    fill.moveTo(-fr,0); fill.lineTo(fr,0); fill.quadraticCurveTo(fr*0.3, fh*0.25, 0, fh*0.15); fill.quadraticCurveTo(-fr*0.3, fh*0.25, -fr, 0);
+    const fm = extrudeMesh(fill, cw, MAT.solder); fm.position.set(jxw, y0, z0); g.add(fm);
+  }
+  annotateJ(p, dimKey, y0);
+  return g;
+}
+
+/* ---------- plated through hole, shown with the solder source side up ---------- */
+const MATT = { solder:MAT.solder.clone(), barrel:new THREE.MeshStandardMaterial({ color:0xb87d4b, roughness:0.4, metalness:1, side:THREE.DoubleSide }),
+  pad:MAT.pad.clone(), fr4:MAT.fr4.clone(), lead:MAT.lead.clone(), fil:MAT.solder.clone() };
+MATT.solder.side = THREE.DoubleSide; MATT.fr4.side = THREE.DoubleSide;
+const CLIP = new THREE.Plane(new THREE.Vector3(0,0,-1), 0);
+Object.values(MATT).forEach(m=>KEEP.add(m));
+function thtSection(on){ for(const k of ["solder","barrel","pad","fr4","lead","fil"]) MATT[k].clippingPlanes = on ? [CLIP] : []; if(MATT.mask) MATT.mask.clippingPlanes = on ? [CLIP] : []; }
+/* flat caps on the section plane (model z = 0) so the cut reads as solid material */
+const CAPM = { fr4:new THREE.MeshStandardMaterial({ color:0xcfc79a, roughness:0.85, side:THREE.DoubleSide }),
+  mask:new THREE.MeshStandardMaterial({ color:0x124a2b, roughness:0.5, side:THREE.DoubleSide }),
+  cu:new THREE.MeshStandardMaterial({ color:0xc8844a, roughness:0.4, metalness:0.3, side:THREE.DoubleSide }),
+  sn:new THREE.MeshStandardMaterial({ color:0xdfe2e5, roughness:0.35, metalness:0.25, side:THREE.DoubleSide }),
+  lead:new THREE.MeshStandardMaterial({ color:0x9a5f36, roughness:0.45, metalness:0.3, side:THREE.DoubleSide }) };
+Object.values(CAPM).forEach(m=>KEEP.add(m));
+function thtCaps(p, W, cx, root){
+  const g = new THREE.Group();
+  const rect = (x0,x1,y0,y1,m)=>{ if(x1-x0<1e-4||y1-y0<1e-4) return; const q=new THREE.Mesh(new THREE.PlaneGeometry(x1-x0,y1-y0),m); q.position.set((x0+x1)/2,(y0+y1)/2,0); q.castShadow=false; g.add(q); };
+  const edges = [cx-W/2]; for(let i=0;i<TH.n;i++){ edges.push(i*TH.pitch-TH.rb, i*TH.pitch+TH.rb); } edges.push(cx+W/2);
+  for(let k=0;k<edges.length;k+=2){ const a=edges[k], b=edges[k+1]; rect(a,b,-TH.Tb+0.03,-0.03,CAPM.fr4); rect(a,b,-0.03,0,CAPM.mask); rect(a,b,-TH.Tb,-TH.Tb+0.03,CAPM.mask); }
+  const fh = TH.Tb*p.fill/100;
+  for(let i=0;i<TH.n;i++){
+    const x = i*TH.pitch;
+    for(const sg of [-1,1]){
+      const a = x+sg*TH.rb, b = x+sg*TH.ro, lo=Math.min(a,b), hi=Math.max(a,b);
+      rect(lo,hi,0,0.035,CAPM.cu); rect(lo,hi,-TH.Tb-0.035,-TH.Tb,CAPM.cu);
+      const w0 = x+sg*(TH.rb-0.04), w1 = x+sg*TH.rb; rect(Math.min(w0,w1),Math.max(w0,w1),-TH.Tb,0,CAPM.cu);
+      if(fh>0.01){ const f0 = x+sg*TH.rl, f1 = x+sg*(TH.rb-0.04); rect(Math.min(f0,f1),Math.max(f0,f1),-fh,0,CAPM.sn); }
+    }
+    rect(x-TH.rl, x+TH.rl, -TH.Tb-1.6, p.prot, CAPM.lead);
+    const hole = root.children.find(o=>o.position && Math.abs(o.position.x-x)<1e-6 && o.isGroup);
+    for(const [prof,y0] of [[hole&&hole.userData.srcProf,0],[hole&&hole.userData.dstProf,-TH.Tb-0.035]]){
+      if(!prof) continue;
+      for(const sg of [-1,1]){ const sh = new THREE.Shape(prof.map(v=>new THREE.Vector2(x+sg*v.x, y0+v.y))); const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), CAPM.sn); g.add(m); }
+    }
+  }
+  g.position.z = 0.001; return g;
+}
+function buildTHT(p, dimKey){
+  const g = new THREE.Group();
+  const W = 9, D = 6, cx = TH.pitch;
+  if(!MATT.mask){
+    const base = boardMaterial("tht", W, D, cx, b=>{
+      for(let i=0;i<TH.n;i++) b.trace([[i*TH.pitch,0],[i*TH.pitch+1.2,2.6]],0.6);
+      b.rect(cx,0,TH.pitch*TH.n+0.6,2.6); b.text("J4",-1.9,0,0.75); b.text("SOLDER SIDE",cx,-2.45,0.6);
+      for(let i=0;i<TH.n;i++) b.flux(i*TH.pitch,0,1.6);
+    });
+    MATT.mask = base.clone(); MATT.mask.side = THREE.DoubleSide; KEEP.add(MATT.mask);
+  }
+  // board with drilled holes; cap UVs remapped so the mask texture spans the board
+  const sh = new THREE.Shape(); sh.moveTo(cx-W/2,-D/2); sh.lineTo(cx+W/2,-D/2); sh.lineTo(cx+W/2,D/2); sh.lineTo(cx-W/2,D/2); sh.closePath();
+  for(let i=0;i<TH.n;i++){ const hp = new THREE.Path(); hp.absarc(i*TH.pitch, 0, TH.rb, 0, Math.PI*2, true); sh.holes.push(hp); }
+  const bg = new THREE.ExtrudeGeometry(sh, { depth:TH.Tb, bevelEnabled:false, curveSegments:40 });
+  const pos = bg.attributes.position, uv = bg.attributes.uv;
+  for(let i=0;i<pos.count;i++) uv.setXY(i, (pos.getX(i)-(cx-W/2))/W, (pos.getY(i)+D/2)/D);
+  bg.rotateX(-Math.PI/2); bg.translate(0,-TH.Tb,0);
+  const board = new THREE.Mesh(bg, [MATT.mask, MATT.fr4]); g.add(board);
+  // connector body on the destination side (below the board)
+  const housing = rbox(TH.pitch*TH.n, 2.0, 2.4, MAT.epoxy, 0.12); housing.position.set(cx, -TH.Tb-0.035-0.3-1.0, 0); g.add(housing);
+  const ring = (y)=>{ const pr=[new THREE.Vector2(TH.rb,0),new THREE.Vector2(TH.ro,0),new THREE.Vector2(TH.ro,0.035),new THREE.Vector2(TH.rb,0.035),new THREE.Vector2(TH.rb,0)]; const m=new THREE.Mesh(new THREE.LatheGeometry(pr,64),MATT.pad); m.position.y=y; return m; };
+  const LAND_R = TH.rb + (TH.ro-TH.rb)*Math.max(0.03, p.land/100);
+  for(let i=0;i<TH.n;i++){
+    const x = i*TH.pitch, hole = new THREE.Group(); hole.position.x = x; g.add(hole);
+    hole.add(ring(0)); hole.add(ring(-TH.Tb-0.035));
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(TH.rb, TH.rb, TH.Tb, 48, 1, true), MATT.barrel); barrel.position.y = -TH.Tb/2; hole.add(barrel);
+    // lead: from inside the housing up through the hole to its clipped end
+    const yTop = p.prot, yBot = -TH.Tb-1.6, Ll = yTop - yBot;
+    const lead = new THREE.Mesh(new THREE.CylinderGeometry(TH.rl, TH.rl, Ll, 32), MATT.lead); lead.position.y = yBot + Ll/2; hole.add(lead);
+    const cut = new THREE.Mesh(new THREE.CylinderGeometry(TH.rl*1.02, TH.rl*0.98, 0.03, 32), MAT.copperCut); cut.position.y = yTop; hole.add(cut);
+    // vertical fill inside the barrel, from the source side down
+    const fh = TH.Tb*p.fill/100;
+    if(fh>0.01){
+      const pr=[new THREE.Vector2(TH.rl,0),new THREE.Vector2(TH.rb-0.004,0),new THREE.Vector2(TH.rb-0.004,fh),new THREE.Vector2(TH.rl,fh),new THREE.Vector2(TH.rl,0)];
+      const f = new THREE.Mesh(new THREE.LatheGeometry(pr,48), MATT.solder); f.position.y = -fh; hole.add(f);
+    }
+    // source side fillet (top): concave, from the wetted land radius up the lead
+    if(p.src>0.5 && p.fill>0.5){
+      const hs = Math.max(0.04, Math.min(0.45, p.prot>0 ? p.prot*0.8 : 0.04));
+      const pr=[new THREE.Vector2(TH.rl-0.002,0)]; for(let k=0;k<=20;k++){ const s=k/20; pr.push(new THREE.Vector2(TH.rl+(LAND_R-TH.rl)*Math.pow(1-s,3), 0.035+hs*s)); }
+      pr.splice(1,0,new THREE.Vector2(LAND_R,0.035));
+      const f = new THREE.Mesh(new THREE.LatheGeometry(pr,64,0,Math.PI*2*p.src/360), MATT.fil); hole.add(f); hole.userData.srcProf = pr;
+    }
+    // destination side fillet (bottom): only when the barrel is full
+    if(p.dst>0.5 && p.fill>=99.5){
+      const hd = 0.35, rD = TH.rb + (TH.ro-TH.rb)*0.85;
+      const pr=[new THREE.Vector2(TH.rl-0.002,0),new THREE.Vector2(rD,0)]; for(let k=0;k<=20;k++){ const s=k/20; pr.push(new THREE.Vector2(TH.rl+(rD-TH.rl)*Math.pow(1-s,3), -hd*s)); }
+      const f = new THREE.Mesh(new THREE.LatheGeometry(pr,64,0,Math.PI*2*p.dst/360), MATT.fil); f.position.y = -TH.Tb-0.035; hole.add(f); hole.userData.dstProf = pr;
+    }
+  }
+  if(dimKey==="B") g.add(thtCaps(p, W, cx, g));
+  const s1 = textSprite(t("srcSide"), "#e8eef0", 40); s1.position.set(cx, 2.2, -D/2+0.6); g.add(s1);
+  const s2 = textSprite(t("dstSide"), "#9fb0b6", 40); s2.position.set(cx, -TH.Tb-3.0, -D/2+0.6); g.add(s2);
+  thtSection(dimKey==="B");
+  annotateTHT(p, dimKey);
+  return g;
+}
+
+/* =====================================================================
+   DIMENSION CALLOUTS
+   ===================================================================== */
+function textSprite(str, color="#ffffff", px=46){
+  const c = document.createElement("canvas"); const ctx = c.getContext("2d");
+  ctx.font = `700 ${px}px Segoe UI, Arial`; const w = Math.ceil(ctx.measureText(str).width)+24;
+  c.width = w; c.height = px+20;
+  ctx.font = `700 ${px}px Segoe UI, Arial`;
+  ctx.fillStyle = "rgba(8,14,18,.82)"; ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle = color; ctx.textBaseline="middle"; ctx.fillText(str,12,c.height/2+2);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, depthTest:false, transparent:true }));
+  const hgt = 0.32; sp.scale.set(hgt*c.width/c.height, hgt, 1); sp.renderOrder = 10;
+  return sp;
+}
+function dimLine(a,b,label,color=0x4fb3d9){
+  const grp = new THREE.Group();
+  const mat = new THREE.LineBasicMaterial({ color, depthTest:false, transparent:true });
+  const geo = new THREE.BufferGeometry().setFromPoints([a,b]);
+  const ln = new THREE.Line(geo, mat); ln.renderOrder=9; grp.add(ln);
+  for(const q of [a,b]){ const d = new THREE.Mesh(new THREE.SphereGeometry(0.035,10,8), new THREE.MeshBasicMaterial({color,depthTest:false})); d.position.copy(q); d.renderOrder=9; grp.add(d); }
+  const sp = textSprite(label, "#"+new THREE.Color(color).getHexString()); sp.position.copy(a.clone().add(b).multiplyScalar(0.5)).add(new THREE.Vector3(0,0.28,0)); grp.add(sp);
+  return grp;
+}
+let showDims = true;
+function annotateChip(p, k, y0){
+  clearGroup(DIMLINES); if(!showDims) return;
+  const V = (x,y,z)=>new THREE.Vector3(x,y,z);
+  const zEdge = p.dz + CHIP.W/2, yTop = y0+p.G+CHIP.H;
+  const xr = CHIP.L/2+p.dx;
+  const m = DIMS.chip[k].measure(p);
+  const lab = fmt(m);
+  switch(k){
+    case "A": DIMLINES.add(dimLine(V(xr-CHIP.T/2,yTop+0.05,CHIP.P/2), V(xr-CHIP.T/2,yTop+0.05,Math.max(CHIP.P/2,zEdge)), "A "+lab)); break;
+    case "B": DIMLINES.add(dimLine(V(CHIP.padOut,yTop+0.05,0), V(Math.max(CHIP.padOut,xr),yTop+0.05,0), "B "+lab)); break;
+    case "C": DIMLINES.add(dimLine(V(xr+0.25,y0+0.05,p.dz-p.cw/2), V(xr+0.25,y0+0.05,p.dz+p.cw/2), "C "+lab)); break;
+    case "D": DIMLINES.add(dimLine(V(xr-p.dl,y0+0.02,CHIP.P/2+0.15), V(xr,y0+0.02,CHIP.P/2+0.15), "D "+lab)); break;
+    case "E": case "F": DIMLINES.add(dimLine(V(xr+0.08,y0,CHIP.P/2+0.1), V(xr+0.08,y0+Math.min(p.fh,p.G+CHIP.H+0.6),CHIP.P/2+0.1), k+" "+lab)); break;
+    case "G": DIMLINES.add(dimLine(V(xr-CHIP.T/2,y0,CHIP.P/2+0.15), V(xr-CHIP.T/2,y0+p.G,CHIP.P/2+0.15), "G "+lab)); break;
+    case "J": { const t0=CHIP.L/2-CHIP.T+p.dx; DIMLINES.add(dimLine(V(Math.max(t0,CHIP.padIn),yTop+0.05,0), V(Math.min(xr,CHIP.padOut),yTop+0.05,0), "J "+lab)); break; }
+  }
+}
+function annotateGull(p, k, y0){
+  clearGroup(DIMLINES); if(!showDims) return;
+  const V = (x,y,z)=>new THREE.Vector3(x,y,z);
+  const z = (GULL.n-1)/2*GULL.pitch;               // last lead (nearest the viewer)
+  const fx0 = bodyEdgeX()+GULL.shoulder+0.18+p.dx, fx1 = fx0+GULL.footL;
+  const yF = y0+p.G+GULL.Tl;
+  const m = DIMS.gull[k].measure(p), lab = fmt(m);
+  switch(k){
+    case "A": DIMLINES.add(dimLine(V(fx1-0.2,yF+0.05,z+GULL.padW/2), V(fx1-0.2,yF+0.05,Math.max(z+GULL.padW/2, z+p.dz+GULL.Wl/2)), "A "+lab)); break;
+    case "B": DIMLINES.add(dimLine(V(padOutX(),yF+0.05,z), V(Math.max(padOutX(),fx1),yF+0.05,z), "B "+lab)); break;
+    case "C": DIMLINES.add(dimLine(V(fx1+0.15,y0+0.05,z+p.dz-p.cw/2), V(fx1+0.15,y0+0.05,z+p.dz+p.cw/2), "C "+lab)); break;
+    case "D": DIMLINES.add(dimLine(V(fx0,y0+0.02,z+GULL.padW/2+0.12), V(fx0+p.dl,y0+0.02,z+GULL.padW/2+0.12), "D "+lab)); break;
+    case "E": case "F": DIMLINES.add(dimLine(V(fx0-0.3,y0+p.G,z+GULL.padW/2+0.1), V(fx0-0.3,y0+p.G+p.hh,z+GULL.padW/2+0.1), k+" "+lab)); break;
+    case "G": DIMLINES.add(dimLine(V(fx0+0.4,y0,z+GULL.padW/2+0.12), V(fx0+0.4,y0+p.G,z+GULL.padW/2+0.12), "G "+lab)); break;
+  }
+}
+function annotateJ(p, k, y0){
+  clearGroup(DIMLINES); if(!showDims) return;
+  const V = (x,y,z)=>new THREE.Vector3(x,y,z);
+  const z = (JL.n-1)/2*JL.pitch, m = DIMS.jlead[k].measure(p), lab = fmt(m);
+  const oX = jOuterX(p), jx = JL.jx+p.dx, yT = y0+p.G+JL.exitY+0.3;
+  switch(k){
+    case "A": DIMLINES.add(dimLine(V(oX,yT,z+JL.padW/2), V(oX,yT,Math.max(z+JL.padW/2, z+p.dz+JL.Wl/2)), "A "+lab)); break;
+    case "B": DIMLINES.add(dimLine(V(JL.padX1,y0+0.4,z), V(Math.max(JL.padX1,oX),y0+0.4,z), "B "+lab)); break;
+    case "C": DIMLINES.add(dimLine(V(oX+0.3,y0+0.05,z+p.dz-p.cw/2), V(oX+0.3,y0+0.05,z+p.dz+p.cw/2), "C "+lab)); break;
+    case "D": DIMLINES.add(dimLine(V(jx-p.dl/2,y0+0.02,z+JL.padW/2+0.12), V(jx+p.dl/2,y0+0.02,z+JL.padW/2+0.12), "D "+lab)); break;
+    case "E": case "F": DIMLINES.add(dimLine(V(oX+0.25,y0+p.G,z+JL.padW/2+0.1), V(oX+0.25,y0+p.G+p.fh,z+JL.padW/2+0.1), k+" "+lab)); break;
+    case "G": DIMLINES.add(dimLine(V(jx,y0,z+JL.padW/2+0.12), V(jx,y0+p.G,z+JL.padW/2+0.12), "G "+lab)); break;
+  }
+}
+function annotateTHT(p, k){
+  clearGroup(DIMLINES); if(!showDims) return;
+  const V = (x,y,z)=>new THREE.Vector3(x,y,z);
+  const x = TH.pitch*(TH.n-1), m = DIMS.tht[k].measure(p), lab = fmt(m);
+  switch(k){
+    case "A": DIMLINES.add(dimLine(V(x-TH.ro,-TH.Tb-0.7,TH.ro), V(x+TH.ro,-TH.Tb-0.7,TH.ro), "A "+lab)); break;
+    case "B": DIMLINES.add(dimLine(V(x+TH.ro+0.35,0,0), V(x+TH.ro+0.35,-TH.Tb*p.fill/100,0), "B "+lab)); break;
+    case "C": DIMLINES.add(dimLine(V(x-TH.ro,0.9,TH.ro), V(x+TH.ro,0.9,TH.ro), "C "+lab)); break;
+    case "D": DIMLINES.add(dimLine(V(x+TH.rb,0.08,TH.ro+0.15), V(x+TH.rb+(TH.ro-TH.rb)*p.land/100,0.08,TH.ro+0.15), "D "+lab)); break;
+    case "E": DIMLINES.add(dimLine(V(x+TH.rl+0.3,0.035,0), V(x+TH.rl+0.3,0.035+p.prot,0), "E "+lab)); break;
+  }
+}
+function fmt(m){
+  if(m.u==="deg") return `${m.v.toFixed(0)} deg`;
+  if(m.u==="%") return Math.abs(m.mm-m.v)<1e-9 ? `${m.v.toFixed(0)}%` : `${m.v.toFixed(0)}%  (${m.mm.toFixed(2)} mm)`;
+  if(m.u.startsWith("%")) return `${m.v.toFixed(0)}${m.u}  (${m.mm.toFixed(2)} mm)`;
+  return `${m.pre||""}${m.v.toFixed(2)} mm`;
+}
+
+/* =====================================================================
+   STATE + RENDER MODEL
+   ===================================================================== */
+const S = { type:"chip", dim:"A", cls:2, value:0, mode:"explore", params:baseParams("chip") };
+let built = null;
+const BUILD = { chip:buildChip, gull:buildGull, jlead:buildJ, tht:buildTHT };
+const OFFS = { chip:[0,0], gull:[-1.2,0], jlead:[-2.0,0], tht:[-TH.pitch,0.05] };
+const SCALES = { chip:SCALE, gull:SCALE, jlead:0.055, tht:0.06 };
+function rebuild(){
+  if(built){ built.remove(DIMLINES); model.remove(built); built.traverse(o=>{ if(o.geometry) o.geometry.dispose();
+    const ms = Array.isArray(o.material)?o.material:(o.material?[o.material]:[]);
+    for(const m of ms) if(!KEEP.has(m)){ if(m.map) m.map.dispose(); m.dispose(); } }); }
+  const p = baseParams(S.type);
+  DIMS[S.type][S.dim].apply(p, S.value);
+  S.params = p;
+  if(S.type!=="tht") thtSection(false);
+  built = BUILD[S.type](p,S.dim);
+  built.traverse(o=>{ if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
+  built.add(DIMLINES);
+  model.add(built);
+  model.scale.setScalar(SCALES[S.type]);
+  model.position.x = OFFS[S.type][0]*SCALES[S.type]; model.position.y = OFFS[S.type][1];
+  updateVerdictUI();
+}
+
+/* =====================================================================
+   UI (desktop / phone)
+   ===================================================================== */
+const $ = id=>document.getElementById(id);
+const VNAME = v => v==="pending" ? t("pending") : t(v);
+function fillDimSelect(){
+  const sel = $("dim"); sel.innerHTML = "";
+  for(const k of Object.keys(DIMS[S.type])){ const o=document.createElement("option"); o.value=k; o.textContent=DIMS[S.type][k][L]; sel.appendChild(o); }
+  sel.value = S.dim;
+}
+function sliderToValue(){ const [a,b]=DIMS[S.type][S.dim].range; return a+(b-a)*$("slider").value/1000; }
+function valueToSlider(v){ const [a,b]=DIMS[S.type][S.dim].range; return Math.round(1000*(v-a)/(b-a)); }
+function updateVerdictUI(){
+  const r = verdictFor(S.type,S.dim,S.cls,S.params);
+  $("measLbl").textContent = DIMS[S.type][S.dim][L];
+  $("measVal").textContent = fmt(r.m);
+  const box = $("verdict");
+  if(S.mode==="exam" && !EX.answered){ box.className=""; $("vText").textContent = t("examPrompt"); $("vWhy").textContent=""; }
+  else { box.className = r.v==="pending" ? "" : r.v; $("vText").textContent = VNAME(r.v); $("vWhy").textContent = r.why || (r.v==="pending" ? t("pendingWhy") : ""); }
+  paintTable(); paintGauge();
+  updateVRPanel();
+}
+/* ---------- class table and class gauge ---------- */
+const VCOL = {target:"#2e9d6a",acceptable:"#7bbf3f",pi:"#e0a324",defect:"#d9483b",pending:"#6c7a80"};
+const LIM_CACHE = {};
+function shortVal(m){ if(m.u==="deg") return `${m.v.toFixed(0)} deg`; if(m.u.startsWith("%")) return `${m.v.toFixed(0)}%`; return `${m.pre||""}${m.mm.toFixed(2)} mm`; }
+/* sweep the condition across its range and describe where it becomes a defect for one class */
+function sweep(type, k, cls){
+  const key = type+k+cls+L; if(LIM_CACHE[key]) return LIM_CACHE[key];
+  const [a,b] = DIMS[type][k].range, N = 120, pts = [];
+  for(let i=0;i<=N;i++){ const v=a+(b-a)*i/N, p=baseParams(type); DIMS[type][k].apply(p,v); const r=verdictFor(type,k,cls,p); pts.push({v, r:r.v, m:r.m}); }
+  let txt;
+  if(pts.every(q=>q.r==="pending")) txt = t("pending");
+  else if(pts.every(q=>q.r==="defect")) txt = t("allDef");
+  else if(!pts.some(q=>q.r==="defect")) txt = t("noLim");
+  else {
+    const ok = pts.filter(q=>q.r!=="defect"), lo = ok[0], hi = ok[ok.length-1];
+    const defLo = pts[0].r==="defect", defHi = pts[N].r==="defect";
+    txt = defLo && defHi ? `${t("defOut")} ${shortVal(lo.m)} to ${shortVal(hi.m)}` : defHi ? `${t("defGt")} ${shortVal(hi.m)}` : `${t("defLt")} ${shortVal(lo.m)}`;
+  }
+  return (LIM_CACHE[key] = { txt, pts });
+}
+function paintTable(){
+  const tb = $("ctable"); if(!tb) return;
+  const ty = S.type, keys = Object.keys(DIMS[ty]);
+  let h = `<tr><th>${t("feat")}</th>` + [1,2,3].map(c=>`<th data-c="${c}" class="${S.cls===c?"on":""}">${t("cls")} ${c}</th>`).join("") + `</tr>`;
+  const hidden = S.mode==="exam" && !EX.answered;
+  for(const k of keys){
+    h += `<tr data-k="${k}" class="${S.dim===k?"on":""}"><td class="feat">${DIMS[ty][k][L]}</td>`;
+    for(const c of [1,2,3]){
+      const sw = sweep(ty,k,c);
+      let now = "";
+      if(S.dim===k && !hidden){ const r = verdictFor(ty,k,c,S.params); now = `<br><span class="now" style="background:${VCOL[r.v]}">${t("now")}: ${VNAME(r.v)}</span>`; }
+      h += `<td data-k="${k}" data-c="${c}" class="${S.dim===k&&S.cls===c?"con":""}"><span class="lim">${sw.txt}</span>${now}</td>`;
+    }
+    h += `</tr>`;
+  }
+  tb.innerHTML = h;
+  tb.querySelectorAll("td[data-c],th[data-c]").forEach(el=>el.onclick=()=>{ if(S.mode!=="explore") return; const k=el.dataset.k, c=+el.dataset.c; if(k && k!==S.dim) setDim(k); setClass(c); });
+  tb.querySelectorAll("td.feat").forEach(el=>el.onclick=()=>{ if(S.mode==="explore") setDim(el.parentElement.dataset.k); });
+}
+/* three strips, one per class, colored by verdict along the slider range, with the current position */
+function drawGauge(ctx, W, H, hideNow){
+  ctx.clearRect(0,0,W,H); ctx.fillStyle="#0b1013"; ctx.fillRect(0,0,W,H);
+  const [a,b] = DIMS[S.type][S.dim].range, x0 = 70, x1 = W-16, rowH = (H-56)/3;
+  ctx.fillStyle="#9fb0b6"; ctx.font=`600 ${Math.round(H*0.1)}px Segoe UI, Arial`; ctx.textBaseline="top"; ctx.fillText(t("gaugeT"), 12, 8);
+  for(const c of [1,2,3]){
+    const y = 40 + (c-1)*rowH, sw = sweep(S.type,S.dim,c), N = sw.pts.length-1;
+    for(let i=0;i<N;i++){ ctx.fillStyle = hideNow ? "#2c383e" : VCOL[sw.pts[i].r]; ctx.fillRect(x0+(x1-x0)*i/N, y+3, (x1-x0)/N+1, rowH-8); }
+    ctx.fillStyle = S.cls===c ? "#4fb3d9" : "#e8eef0"; ctx.font=`700 ${Math.round(rowH*0.5)}px Segoe UI, Arial`; ctx.textBaseline="middle"; ctx.fillText(`C${c}`, 14, y+rowH/2);
+    if(S.cls===c){ ctx.strokeStyle="#4fb3d9"; ctx.lineWidth=3; ctx.strokeRect(x0-2, y+1, x1-x0+4, rowH-4); }
+  }
+  const cx = x0 + (x1-x0)*(S.value-a)/(b-a);
+  ctx.fillStyle="#ffffff"; ctx.fillRect(cx-2, 34, 4, H-46);
+  ctx.beginPath(); ctx.moveTo(cx-9,30); ctx.lineTo(cx+9,30); ctx.lineTo(cx,42); ctx.closePath(); ctx.fill();
+}
+function paintGauge(){ const c=$("gauge"); if(c) drawGauge(c.getContext("2d"), c.width, c.height, S.mode==="exam" && !EX.answered); if(gauge3D) gauge3D.userData.redraw(); }
+function paintStatic(){
+  document.documentElement.lang = L;
+  $("t-title").textContent=t("title"); $("t-sub").textContent=t("sub");
+  $("t-mode").textContent=t("mode"); $("mode-explore").textContent=t("explore"); $("mode-exam").textContent=t("exam");
+  $("t-type").textContent=t("type"); for(const ty of TYPES) $("type-"+ty).textContent=t(ty);
+  $("t-tbl").textContent=t("tbl"); $("t-tblsub").textContent=t("tblsub");
+  $("t-dim").textContent=t("dim"); $("t-class").textContent=t("cls"); $("t-value").textContent=t("value");
+  document.querySelectorAll(".ans button").forEach(b=>b.textContent=t(b.dataset.v));
+  $("examNext").textContent=t("next"); $("resetView").textContent=t("reset"); $("dimToggle").textContent=t("dims");
+  $("t-note").textContent=t("note");
+  $("legend").innerHTML = VKEYS.map(v=>`<span><i style="background:var(--${v==="acceptable"?"acc":v==="target"?"target":v==="pi"?"pi":"def"})"></i>${t(v)}</span>`).join("");
+  $("lang-es").setAttribute("aria-pressed",L==="es"); $("lang-en").setAttribute("aria-pressed",L==="en");
+  fillDimSelect(); updateVerdictUI(); paintExam();
+}
+function setType(ty){
+  S.type=ty; if(!DIMS[ty][S.dim]) S.dim="A";
+  for(const x of TYPES) $("type-"+x).setAttribute("aria-pressed",ty===x);
+  fillDimSelect(); setDim(S.dim);
+}
+function setDim(k){ if(!DIMS[S.type][k]) k = Object.keys(DIMS[S.type])[0]; S.dim=k; $("dim").value=k; S.value = DIMS[S.type][k].def; $("slider").value = valueToSlider(S.value); rebuild(); }
+function setClass(c){ S.cls=c; document.querySelectorAll(".cls").forEach(b=>b.setAttribute("aria-pressed", +b.dataset.c===c)); updateVerdictUI(); }
+
+$("lang-es").onclick=()=>{L="es";paintStatic();rebuild();};
+$("lang-en").onclick=()=>{L="en";paintStatic();rebuild();};
+for(const ty of TYPES) $("type-"+ty).onclick=()=>{ if(S.mode==="explore") setType(ty); };
+$("dim").onchange=e=>{ if(S.mode==="explore" && DIMS[S.type][e.target.value]) setDim(e.target.value); else e.target.value = S.dim; };
+document.querySelectorAll(".cls").forEach(b=>b.onclick=()=>setClass(+b.dataset.c));
+$("slider").oninput=()=>{ S.value=sliderToValue(); rebuild(); };
+$("rotL").onclick=()=>{ turntable.rotation.y += Math.PI/8; };
+$("rotR").onclick=()=>{ turntable.rotation.y -= Math.PI/8; };
+$("resetView").onclick=()=>{ resetSpecimen(); camera.position.copy(homePos()); controls.target.copy(HOME.tgt); controls.update(); };
+function resetSpecimen(){ turntable.position.set(0,0,0); turntable.quaternion.identity(); }
+$("dimToggle").onclick=()=>{ showDims=!showDims; $("dimToggle").setAttribute("aria-pressed",showDims); rebuild(); };
+$("hide").onclick=()=>{ $("ui").classList.toggle("collapsed"); $("tbl").classList.toggle("collapsed"); };
+
+/* =====================================================================
+   EXAM
+   ===================================================================== */
+const EX = { n:0, ok:0, answered:false, truth:null };
+function availableCases(){
+  const out=[];
+  for(const ty of TYPES) for(const k of Object.keys(DIMS[ty])) for(const c of [1,2,3]) if(CRIT[ty][k] && CRIT[ty][k][c]) out.push([ty,k,c]);
+  return out;
+}
+function newQuestion(){
+  const cases = availableCases();
+  EX.answered=false;
+  if(!cases.length){ EX.truth=null; S.mode==="exam" && paintExam(); return; }
+  // pick a case, then a value; balance by sampling the verdict first
+  for(let tries=0; tries<60; tries++){
+    const [ty,k,c] = cases[Math.floor(Math.random()*cases.length)];
+    const [a,b] = DIMS[ty][k].range;
+    const samples = [];
+    for(let i=0;i<=40;i++){ const v=a+(b-a)*i/40; const p=baseParams(ty); DIMS[ty][k].apply(p,v); const r=verdictFor(ty,k,c,p); if(r.v!=="pending") samples.push([v,r.v]); }
+    const kinds=[...new Set(samples.map(s=>s[1]))]; if(kinds.length<2) continue;
+    const want = kinds[Math.floor(Math.random()*kinds.length)];
+    const pool = samples.filter(s=>s[1]===want); const pick = pool[Math.floor(Math.random()*pool.length)];
+    S.type=ty; S.dim=k; S.cls=c; S.value=pick[0]; EX.truth=want; fillDimSelect(); for(const x of TYPES) $("type-"+x).setAttribute("aria-pressed",ty===x); document.querySelectorAll(".cls").forEach(b=>b.setAttribute("aria-pressed", +b.dataset.c===c)); break;
+  }
+  EX.n++; rebuild(); paintExam();
+}
+function answer(v){
+  if(EX.answered || !EX.truth) return;
+  EX.answered=true; const good = v===EX.truth; if(good) EX.ok++;
+  EX.last = { good, v };
+  updateVerdictUI(); paintExam();
+}
+function paintExam(){
+  const tyName = t(S.type);
+  $("examQ").textContent = EX.truth ? TXT[L].examQ(EX.n,S.cls,tyName,DIMS[S.type][S.dim][L]) : t("pending");
+  document.querySelectorAll(".ans button").forEach(b=>b.disabled = EX.answered || !EX.truth);
+  const fb=$("examFb");
+  if(EX.answered){ fb.className = EX.last.good?"ok":"bad"; fb.textContent = EX.last.good? t("ok") : TXT[L].bad(t(EX.truth)); }
+  else { fb.className=""; fb.textContent=""; }
+  $("examScore").textContent = TXT[L].score(EX.ok, EX.answered?EX.n:EX.n-1);
+  updateVRPanel();
+}
+function setMode(m){
+  S.mode=m; $("mode-explore").setAttribute("aria-pressed",m==="explore"); $("mode-exam").setAttribute("aria-pressed",m==="exam");
+  $("exploreBox").style.display = m==="explore"?"flex":"none"; $("examBox").style.display = m==="exam"?"flex":"none";
+  if(m==="exam"){ EX.n=0; EX.ok=0; newQuestion(); } else { setType(S.type); }
+  updateVerdictUI();
+}
+$("mode-explore").onclick=()=>setMode("explore");
+$("mode-exam").onclick=()=>setMode("exam");
+document.querySelectorAll(".ans button").forEach(b=>b.onclick=()=>answer(b.dataset.v));
+$("examNext").onclick=newQuestion;
+
+/* =====================================================================
+   XR: session buttons, controllers, hands, floating panel
+   ===================================================================== */
+let xrSupported = { vr:false, ar:false };
+async function probeXR(){
+  if(!navigator.xr){ $("btnVR").disabled=true; $("btnAR").disabled=true; $("btnVR").title=t("noXR"); return; }
+  try{ xrSupported.vr = await navigator.xr.isSessionSupported("immersive-vr"); }catch(e){}
+  try{ xrSupported.ar = await navigator.xr.isSessionSupported("immersive-ar"); }catch(e){}
+  $("btnVR").disabled=!xrSupported.vr; $("btnAR").disabled=!xrSupported.ar;
+}
+probeXR();
+async function startXR(mode){
+  if(renderer.xr.isPresenting){ renderer.xr.getSession().end(); return; }
+  const session = await navigator.xr.requestSession(mode, { optionalFeatures:["local-floor","hand-tracking"] });
+  renderer.xr.setReferenceSpaceType("local-floor");
+  await renderer.xr.setSession(session);
+  scene.background = mode==="immersive-ar" ? null : BG;
+  vrPanel.visible = true; vrTable.visible = true; gauge3D.visible = true; updateVRPanel();
+  session.addEventListener("end", ()=>{ scene.background = BG; vrPanel.visible=false; vrTable.visible=false; gauge3D.visible=false; for(const c of ctrls) c.userData.grabbing=false; });
+}
+$("btnVR").onclick=()=>startXR("immersive-vr");
+$("btnAR").onclick=()=>startXR("immersive-ar");
+
+const raycaster = new THREE.Raycaster();
+const ctrls = [];
+const cmf = new XRControllerModelFactory(), hmf = new XRHandModelFactory();
+for(let i=0;i<2;i++){
+  const c = renderer.xr.getController(i);
+  const ray = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(0,0,-1)]), new THREE.LineBasicMaterial({color:0x4fb3d9}));
+  ray.scale.z = 2; c.add(ray); c.userData.ray = ray;
+  c.addEventListener("selectstart", ()=>onSelectStart(c));
+  c.addEventListener("selectend", ()=>onSelectEnd(c));
+  c.addEventListener("select", ()=>onSelect(c));
+  c.addEventListener("squeezestart", ()=>startGrab(c));
+  c.addEventListener("squeezeend", ()=>endGrab(c));
+  scene.add(c); ctrls.push(c);
+  const grip = renderer.xr.getControllerGrip(i); grip.add(cmf.createControllerModel(grip)); scene.add(grip);
+  const hand = renderer.xr.getHand(i); hand.add(hmf.createHandModel(hand, "spheres")); scene.add(hand);
+}
+
+/* floating panel made of canvas buttons */
+const vrPanel = new THREE.Group(); vrPanel.visible=false;
+vrPanel.position.set(-0.52,1.28,-0.5); vrPanel.rotation.y = Math.PI/5.5; scene.add(vrPanel);
+const vrButtons = [];
+function canvasPlane(w,h,draw,ppm=1000){
+  const c=document.createElement("canvas"); c.width=Math.round(w*ppm); c.height=Math.round(h*ppm);
+  const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=4;
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({map:tex,transparent:true}));
+  mesh.userData.redraw=()=>{ const ctx=c.getContext("2d"); ctx.clearRect(0,0,c.width,c.height); draw(ctx,c.width,c.height,mesh.userData.hover); tex.needsUpdate=true; };
+  mesh.userData.redraw(); return mesh;
+}
+function rrect(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function vrButton(label, x, y, w, h, onClick, isOn, color, parent=vrPanel){
+  const m = canvasPlane(w,h,(ctx,W,H,hover)=>{
+    const on = isOn && isOn();
+    rrect(ctx,4,4,W-8,H-8,18);
+    ctx.fillStyle = on ? (color||"#4fb3d9") : (hover ? "#2c3a41" : "#1d262b"); ctx.fill();
+    ctx.lineWidth=6; ctx.strokeStyle = color || (on? "#4fb3d9":"#3a4a52"); ctx.stroke();
+    ctx.fillStyle = on && !color ? "#06222e" : "#e8eef0";
+    let txt = typeof label==="function"?label():label, fs = Math.round(H*0.36);
+    ctx.font = `700 ${fs}px Segoe UI, Arial`; while(ctx.measureText(txt).width > W-20 && fs>10){ fs-=2; ctx.font = `700 ${fs}px Segoe UI, Arial`; }
+    ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(txt, W/2, H/2+2);
+  });
+  m.position.set(x,y,0.002); m.userData.onClick=onClick; parent.add(m); vrButtons.push(m); return m;
+}
+const bg = canvasPlane(0.46,0.74,(ctx,W,H)=>{ rrect(ctx,0,0,W,H,30); ctx.fillStyle="rgba(14,19,22,.92)"; ctx.fill(); });
+bg.position.y = -0.04; vrPanel.add(bg);
+const info = canvasPlane(0.42,0.13,(ctx,W,H)=>{
+  const r = verdictFor(S.type,S.dim,S.cls,S.params||baseParams(S.type));
+  const hidden = S.mode==="exam" && !EX.answered;
+  ctx.fillStyle="#e8eef0"; ctx.textBaseline="top";
+  const head = `${DIMS[S.type][S.dim][L]}  ·  ${t("cls")} ${S.cls}`; let fs = 30; ctx.font=`700 ${fs}px Segoe UI, Arial`;
+  while(ctx.measureText(head).width > W-20 && fs>14){ fs-=2; ctx.font=`700 ${fs}px Segoe UI, Arial`; }
+  ctx.fillText(head, 10, 4);
+  ctx.fillStyle="#9fb0b6"; ctx.font="500 28px Segoe UI, Arial"; ctx.fillText(hidden ? "" : fmt(r.m), 10, 42);
+  ctx.fillStyle = hidden ? "#e8eef0" : VCOL[r.v]; ctx.font="800 40px Segoe UI, Arial";
+  let line = hidden ? t("examPrompt") : VNAME(r.v);
+  if(S.mode==="exam" && EX.answered) line = (EX.last.good? "✓ ":"✗ ") + VNAME(EX.truth);
+  ctx.fillText(line, 10, 80);
+});
+info.position.set(0,0.245,0.003); vrPanel.add(info);
+const BH=0.05;
+vrButton(()=>t("explore"), -0.105, 0.155, 0.2, BH, ()=>setMode("explore"), ()=>S.mode==="explore");
+vrButton(()=>t("exam"),     0.105, 0.155, 0.2, BH, ()=>setMode("exam"),    ()=>S.mode==="exam");
+TYPES.forEach((ty,i)=> vrButton(()=>t(ty), -0.165+i*0.11, 0.095, 0.104, BH, ()=>{ if(S.mode==="explore") setType(ty); }, ()=>S.type===ty));
+const dimSlots = [];
+for(let i=0;i<8;i++){
+  const b = vrButton(()=>Object.keys(DIMS[S.type])[i]||"", -0.165+(i%4)*0.11, 0.035-Math.floor(i/4)*0.058, 0.1, BH,
+    ()=>{ const k=Object.keys(DIMS[S.type])[i]; if(S.mode==="explore" && k) setDim(k); }, ()=>S.dim===Object.keys(DIMS[S.type])[i]);
+  dimSlots.push(b);
+}
+[1,2,3].forEach((c,i)=> vrButton(()=>`${t("cls")} ${c}`, -0.145+i*0.145, -0.085, 0.135, BH, ()=>{ if(S.mode==="explore") setClass(c); }, ()=>S.cls===c));
+vrButton("−", -0.172, -0.145, 0.078, BH, ()=>nudge(-1));
+vrButton("+", -0.087, -0.145, 0.078, BH, ()=>nudge(1));
+vrButton("⟲", -0.002, -0.145, 0.078, BH, ()=>{ turntable.rotateY(Math.PI/8); });
+vrButton("⟳", 0.083, -0.145, 0.078, BH, ()=>{ turntable.rotateY(-Math.PI/8); });
+vrButton(()=>t("resetPos"), 0.17, -0.145, 0.085, BH, ()=>resetSpecimen());
+const examBtns = VKEYS.map((v,i)=> vrButton(()=>t(v), -0.105+(i%2)*0.21, -0.205-Math.floor(i/2)*0.058, 0.2, BH, ()=>{ if(S.mode==="exam") answer(v); }, ()=>false, VCOL[v]));
+vrButton(()=>t("next"), -0.105, -0.325, 0.2, BH, ()=>{ if(S.mode==="exam") newQuestion(); });
+vrButton(()=>t("exitXR"), 0.105, -0.325, 0.2, BH, ()=>{ const s=renderer.xr.getSession(); if(s) s.end(); });
+const hint = canvasPlane(0.42,0.03,(ctx,W,H)=>{ ctx.fillStyle="#9fb0b6"; ctx.font="500 20px Segoe UI, Arial"; ctx.textBaseline="middle"; ctx.fillText(t("grabHint"),8,H/2); });
+hint.position.set(0,-0.375,0.003); vrPanel.add(hint);
+
+/* class table panel on the right, and the class gauge above the part */
+const vrTable = new THREE.Group(); vrTable.visible=false;
+vrTable.position.set(0.56,1.3,-0.48); vrTable.rotation.y = -Math.PI/5.5; scene.add(vrTable);
+const tablePlane = canvasPlane(0.5,0.46,(ctx,W,H)=>{
+  rrect(ctx,0,0,W,H,40); ctx.fillStyle="rgba(14,19,22,.94)"; ctx.fill();
+  const hidden = S.mode==="exam" && !EX.answered, keys = Object.keys(DIMS[S.type]);
+  ctx.fillStyle="#e8eef0"; ctx.font="700 38px Segoe UI, Arial"; ctx.textBaseline="top"; ctx.fillText(`${t("tbl")} · ${t(S.type)}`, 24, 18);
+  const c0 = 24, cw0 = 330, cw = (W-c0-cw0-20)/3, top = 80, rh = (H-top-20)/(keys.length+1);
+  ctx.font="700 28px Segoe UI, Arial"; ctx.fillStyle="#9fb0b6"; ctx.fillText(t("feat"), c0, top+8);
+  [1,2,3].forEach((c,i)=>{ ctx.fillStyle = S.cls===c ? "#4fb3d9" : "#9fb0b6"; ctx.fillText(`${t("cls")} ${c}`, c0+cw0+i*cw+8, top+8); });
+  keys.forEach((k,ri)=>{
+    const y = top + (ri+1)*rh;
+    if(k===S.dim){ ctx.fillStyle="rgba(79,179,217,.14)"; ctx.fillRect(c0-8, y, W-c0-12, rh-4); }
+    ctx.fillStyle="#cfd8db"; ctx.font="600 24px Segoe UI, Arial"; ctx.fillText(DIMS[S.type][k][L].slice(0,26), c0, y+8);
+    [1,2,3].forEach((c,i)=>{
+      const x = c0+cw0+i*cw, sw = sweep(S.type,k,c);
+      if(k===S.dim && !hidden){ const r = verdictFor(S.type,k,c,S.params); ctx.fillStyle = VCOL[r.v]; rrect(ctx,x+2,y+2,cw-8,rh-8,10); ctx.fill(); ctx.fillStyle="#0e1316"; }
+      else ctx.fillStyle="#e8eef0";
+      ctx.font="600 21px Segoe UI, Arial";
+      const words = sw.txt.split(" "); let line="", ly=y+6;
+      for(const w of words){ const tt = line?line+" "+w:w; if(ctx.measureText(tt).width > cw-18){ ctx.fillText(line,x+8,ly); ly+=24; line=w; } else line=tt; }
+      ctx.fillText(line,x+8,ly);
+    });
+  });
+}, 2000);
+vrTable.add(tablePlane);
+let gauge3D = canvasPlane(0.34,0.1,(ctx,W,H)=>drawGauge(ctx,W,H,S.mode==="exam" && !EX.answered), 2000);
+gauge3D.position.set(0,0.36,-0.05); gauge3D.visible=false; anchor.add(gauge3D);
+
+function nudge(dir){
+  if(S.mode!=="explore") return;
+  const [a,b]=DIMS[S.type][S.dim].range; S.value=Math.min(b,Math.max(a,S.value+dir*(b-a)/20));
+  $("slider").value=valueToSlider(S.value); rebuild();
+}
+function updateVRPanel(){
+  if(typeof info==="undefined") return;
+  info.userData.redraw();
+  vrButtons.forEach(b=>b.userData.redraw());
+  dimSlots.forEach((b,i)=>b.visible = i < Object.keys(DIMS[S.type]).length);
+  tablePlane.userData.redraw();
+}
+
+/* buttons on select; the part can be grabbed with trigger or pinch on it, or with squeeze anywhere */
+function onSelectStart(c){
+  const hit = rayHit(c);
+  c.userData.btnDown = !!hit;
+  if(!hit && rayHitsPart(c)) startGrab(c);
+}
+function onSelectEnd(c){ if(c.userData.grabbing){ endGrab(c); c.userData.skipClick = true; } }
+function onSelect(c){
+  if(c.userData.skipClick){ c.userData.skipClick = false; return; }
+  const hit = rayHit(c); if(hit && hit.userData.onClick){ hit.userData.onClick(); updateVRPanel(); }
+}
+const tmpM = new THREE.Matrix4(), tmpM2 = new THREE.Matrix4();
+function startGrab(c){
+  if(!renderer.xr.isPresenting) return;
+  for(const o of ctrls) if(o!==c && o.userData.grabbing) return;      // one hand at a time
+  c.updateMatrixWorld(); turntable.updateMatrixWorld();
+  c.userData.off = new THREE.Matrix4().copy(c.matrixWorld).invert().multiply(turntable.matrixWorld);
+  c.userData.grabbing = true;
+}
+function endGrab(c){ c.userData.grabbing = false; }
+function updateGrab(c){
+  tmpM.multiplyMatrices(c.matrixWorld, c.userData.off);
+  tmpM2.copy(anchor.matrixWorld).invert().multiply(tmpM);
+  const sc = new THREE.Vector3(); tmpM2.decompose(turntable.position, turntable.quaternion, sc);
+}
+function setRay(c){
+  tmpM.identity().extractRotation(c.matrixWorld);
+  raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
+  raycaster.ray.direction.set(0,0,-1).applyMatrix4(tmpM);
+}
+function rayHit(c){
+  if(!vrPanel.visible) return null;
+  setRay(c);
+  const hits = raycaster.intersectObjects(vrButtons.filter(b=>b.visible),false);
+  return hits.length ? hits[0].object : null;
+}
+function rayHitsPart(c){
+  if(!built) return false; setRay(c);
+  return raycaster.intersectObject(built, true).some(h=>h.object.isMesh && h.distance < 3);
+}
+
+/* section plane for the barrel fill: keeps the half of the part away from the viewer */
+const _ctr = new THREE.Vector3(), _ax = new THREE.Vector3(), _cam = new THREE.Vector3();
+function updateClip(){
+  if(S.type!=="tht" || S.dim!=="B") return;
+  model.updateMatrixWorld();
+  _ctr.set(TH.pitch,0,0).applyMatrix4(built.matrixWorld);
+  _ax.set(0,0,1).transformDirection(built.matrixWorld);
+  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; cam.getWorldPosition(_cam);
+  if(_cam.sub(_ctr).dot(_ax) > 0) _ax.negate();
+  CLIP.setFromNormalAndCoplanarPoint(_ax, _ctr);
+}
+
+/* =====================================================================
+   LOOP
+   ===================================================================== */
+renderer.setAnimationLoop(()=>{
+  if(renderer.xr.isPresenting){
+    for(const c of ctrls){
+      const h = rayHit(c);
+      for(const b of vrButtons){ const hv = b===h; if(b.userData.hover!==hv){ b.userData.hover=hv; b.userData.redraw(); } }
+      if(c.userData.grabbing) updateGrab(c);
+    }
+  } else controls.update();
+  updateClip();
+  renderer.render(scene, camera);
+});
+addEventListener("resize", ()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+
+/* test hooks */
+window.__T = { sweep, ctrls, startGrab, endGrab, updateGrab, rayHitsPart, vrTable, gauge3D, CLIP, MATT, KEEP, TYPES, get built(){return built;}, camera, controls, turntable, S, CRIT, DIMS, verdictFor, baseParams, setType, setDim, setClass, setMode, answer, newQuestion, EX, rebuild, renderer, scene, model, vrButtons, updateVRPanel, setLang:(l)=>{L=l;paintStatic();}, TXT };
+
+paintStatic();
+setType("chip");
+</script>
+</body>
+</html>
