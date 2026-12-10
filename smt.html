@@ -1,0 +1,1895 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SMT Line VR · Module 3 · Pick and place</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#121619; --panel:#1b2125; --panel-2:#242c31; --line:#34414a;
+  --fg:#f2f5f7; --muted:#c0c9cf;
+  --accent:#78BE20; --accent-ink:#0d1a02;
+  --ok:#47c08a; --err:#f07161;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 var(--body);overflow:hidden}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card>*{flex-shrink:0}
+.card{position:fixed;top:calc(16px + env(safe-area-inset-top,0px));left:16px;
+  width:min(400px,calc(100% - 32px));max-height:calc(100% - 132px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;
+  padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.eyebrow{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{margin:0;font:700 30px/1 var(--display);letter-spacing:.01em;text-transform:uppercase;text-wrap:balance}
+h2{margin:0;font:700 25px/1.1 var(--display);letter-spacing:.02em;text-transform:uppercase;text-wrap:balance}
+.mode{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg{flex:1;background:transparent;border:0;padding:7px 8px;font-weight:500;color:var(--muted)}
+.seg.on{background:var(--panel-2);color:var(--fg);box-shadow:inset 0 -2px 0 var(--accent)}
+.now{display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--panel-2);border-radius:4px;border-left:3px solid var(--accent)}
+.now.done-pass{border-left-color:var(--ok)} .now.done-fail{border-left-color:var(--err)}
+.stepno{font:500 13px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.now p{margin:0}
+.hint{color:var(--muted);font-size:15px}
+.langs .seg{padding:5px 8px;font-size:13px}
+.msg{margin:0;min-height:1.45em;font-weight:500}
+.msg.err{color:var(--err)} .msg.ok{color:var(--ok)} .msg.info{color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.actions button,.xrbar button{border:1px solid var(--line);background:var(--panel-2);border-radius:4px;padding:8px 12px;font-weight:600}
+.actions button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.actions button:disabled,.xrbar button:disabled{opacity:.4;cursor:not-allowed}
+.metrics{display:flex;gap:16px;font-size:15px;color:var(--muted)}
+.metrics b{font:500 15px/1 var(--mono);color:var(--fg);font-variant-numeric:tabular-nums;margin-left:4px}
+details{border-top:1px solid var(--line);padding-top:10px}
+summary{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);cursor:pointer}
+ol{margin:10px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;counter-reset:s}
+ol li{counter-increment:s;display:flex;gap:8px;align-items:baseline;color:var(--muted);font-size:15px;cursor:pointer}
+ol li::before{content:counter(s);font:500 11px/1 var(--mono);width:18px;height:18px;flex:none;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%}
+ol li.cur{color:var(--fg)} ol li.cur::before{border-color:var(--accent);color:var(--accent)}
+ol li.done::before{content:"\2713";background:var(--ok);border-color:var(--ok);color:var(--bg)}
+.mx{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:2px 0 0;font-size:15px}
+.mx dt{font:500 11px/1.9 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+.mx dd{margin:0}
+.mx dd.bad{color:var(--err);font-weight:600}
+.tiles{display:flex;gap:8px}
+.tiles canvas{width:50%;height:auto;border-radius:4px;background:#11161a}
+#chartPic{width:100%;height:auto;background:#11161a;border-radius:8px}
+#zoomPic{width:62%;height:auto;align-self:center;border-radius:50%}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts button{flex:1 1 45%;border:1px solid var(--line);background:#2a343b;border-radius:4px;padding:8px 10px;font-weight:600;text-align:left}
+.opts button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.mode .seg{font-size:14px;line-height:1.2}
+.note{margin:0;font-size:13px;color:var(--muted)}
+.verdict{font:700 40px/1 var(--display);letter-spacing:.03em}
+.verdict.pass{color:var(--ok)} .verdict.fail{color:var(--err)}
+.xrbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;max-width:calc(100% - 32px)}
+.xrbar button{background:var(--fg);color:var(--bg);border-color:var(--fg);padding:10px 16px}
+.xrbar button.secondary{background:var(--panel-2);color:var(--fg);border-color:var(--line)}
+.xrbar button#bAR{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);padding:12px 20px;font-size:15px}
+.xrnote{font-size:14px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
+.help{position:fixed;right:16px;top:calc(16px + env(safe-area-inset-top,0px));margin:0;max-width:280px;
+  font-size:14px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+.welcome{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(10,13,15,.84);padding:16px}
+.wcard{max-width:500px;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:24px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.wcard h1{font-size:40px}
+.wcard p{margin:0;font-size:16px;line-height:1.5}
+.wbtns{display:flex;gap:8px;flex-wrap:wrap}
+.wbtns button{border:1px solid var(--line);background:var(--panel-2);border-radius:4px;padding:10px 16px;font-weight:600}
+.wbtns button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-size:16px;padding:12px 24px}
+@media (min-width:761px){ .xrbar{left:calc(50% + 196px);max-width:calc(100% - 440px)} }
+@media (max-width:760px){ .xrnote{display:none} .help{display:none} .card{max-height:48%} h1{font-size:26px} }
+@media (prefers-reduced-motion:reduce){ *{transition:none!important} }
+</style>
+</head><body>
+
+<div id="stage" aria-label="3D view of a solder paste stencil printer"></div>
+
+<aside class="card" id="card">
+  <div class="eyebrow" id="eyebrow">SMT line · Module 3 · CQI-17 Table C</div>
+  <h1 id="title">Stencil printer</h1>
+  <div class="mode langs" role="group" aria-label="Language">
+    <button id="lEn" class="seg on" type="button">EN</button>
+    <button id="lEs" class="seg" type="button">ES</button>
+    <button id="lZh" class="seg" type="button" lang="zh-Hans">中文</button>
+  </div>
+  <div class="mode" role="group" aria-label="Mode">
+    <button id="mLearn" class="seg on" type="button">1 Recognize</button>
+    <button id="mGuided" class="seg" type="button">2 Guided</button>
+    <button id="mReview" class="seg" type="button">3 Operator review</button>
+    <button id="mFault" class="seg" type="button">4 Out of control</button>
+    <button id="mAssess" class="seg" type="button">5 Assessment</button>
+  </div>
+  <section class="now" id="now">
+    <div class="stepno" id="stepNo"></div>
+    <h2 id="stepTitle"></h2>
+    <p id="stepText"></p>
+    <dl class="mx" id="mx" hidden></dl>
+    <div class="tiles" id="tiles" hidden><canvas id="tileGood" width="400" height="230"></canvas><canvas id="tileBad" width="400" height="230"></canvas></div>
+    <canvas id="zoomPic" width="420" height="420" hidden></canvas>
+    <canvas id="chartPic" width="800" height="560" hidden></canvas>
+    <div class="opts" id="opts" hidden></div>
+    <p class="hint" id="stepHint"></p>
+  </section>
+  <p class="msg info" id="msg" role="status" aria-live="polite"></p>
+  <div class="actions">
+    <button id="bNext" class="primary" type="button">Continue</button>
+    <button id="bRun" type="button">Run print cycle</button>
+    <button id="bRestart" type="button">Restart</button>
+  </div>
+  <div class="metrics"><span id="mA">Time<b id="tTime">00:00</b></span><span id="mB">Errors<b id="tErr">0</b></span></div>
+  <details id="partsBox" open><summary id="partsSum">Parts</summary><ol id="partsList"></ol></details>
+  <p class="note" id="note">Generic printer in the style of the DEK TQ, for training. Controls and frequencies from AIAG CQI-17, Process Table A. Your line follows its own control plan and work instruction.</p>
+</aside>
+
+<p class="help" id="help">Click a numbered part to learn it. Right-drag to look around, scroll to zoom. In the headset, point and pinch, or pull the trigger.</p>
+
+<div class="welcome" id="welcome">
+  <div class="wcard">
+    <div class="eyebrow">DOJO · SMT line</div>
+    <h1 id="wTitle">Stencil printer</h1>
+    <p id="wText">Welcome to the SMT line. This is the first machine of the line: the stencil printer. Learn each part, what we control, and what goes wrong when it is not controlled.</p>
+    <div class="wbtns"><button id="wStart" class="primary" type="button">Start</button><button id="wQuiet" type="button">Start without voice</button></div>
+  </div>
+</div>
+
+<div class="xrbar">
+  <button id="bAR" type="button" disabled>Start in passthrough</button>
+  <button id="bVR" type="button" class="secondary" disabled>Full VR</button>
+  <span class="xrnote" id="xrNote">Checking headset support…</span>
+</div>
+
+<script>window.VOICE_CLIPS = window.VOICE_CLIPS || {};</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ---------- Content: pick and place, CQI-17 Process Table C (training deck slides 9 to 12), Panasonic NPM style with PanaCIM ---------- */
+const PARTS = [
+  { id:'feeder', n:1, tile:{ board:'billboard', stamp:'AOI' },
+    en:{ name:'Tape feeders', does:'Hold the reel tape and push one part at a time to the pick point.', ctrl:'Right part in each slot. Feeder calibrated: pick position and pitch. Cover tape peels clean.', how:'Bar code and BOM. Feeder calibration jig and PM', often:'100 percent; calibration per PM plan', wrong:'Wrong part, parts on their side, mispicks',
+         more:'Each feeder has a calibration date. A feeder out of calibration presents the part off center, so the nozzle picks it on its side or drops it.' },
+    es:{ name:'Feeders de cinta', does:'Sostienen la cinta del reel y empujan un componente a la vez al punto de pick.', ctrl:'Componente correcto en cada slot. Feeder calibrado: posición de pick y paso. La cinta cubierta se despega limpia.', how:'Código de barras y BOM. Jig de calibración y PM', often:'100 por ciento; calibración según plan de PM', wrong:'Componente equivocado, componentes de lado, mispicks',
+         more:'Cada feeder tiene fecha de calibración. Un feeder fuera de calibración presenta el componente fuera de centro: el nozzle lo levanta de lado o lo tira.' },
+    zh:{ name:'带式供料器', does:'夹持料带，每次把一个元件送到吸取点。', ctrl:'每个料站的元件正确；供料器已校准（吸取位置和步距）；盖带剥离顺畅。', how:'条码与 BOM；供料器校准治具与预防保养', often:'100%；按保养计划校准', wrong:'错料、元件侧立、抛料',
+         more:'每个供料器都有校准日期。未校准的供料器会让元件偏离中心，吸嘴会把它侧着吸起或掉落。' } },
+  { id:'splice', n:2, tile:{ board:'wrongC', stamp:'ESCAPE' },
+    en:{ name:'Splicing', does:'Joins the tape of a new reel to the end of the running reel, so the machine never stops for a reel change.', ctrl:'Right tape, right orientation, right pitch. Old and new reel scanned before the splice.', how:'Trained operator, splice tool, scan', often:'Every splice', wrong:'Wrong or reversed part',
+         more:'The splice is the moment with the most risk in placement: the machine keeps running, the operator is in a hurry, and a wrong reel looks the same as the right one.' },
+    es:{ name:'Empalme (splicing)', does:'Une la cinta de un reel nuevo al final del reel que está corriendo, para que la máquina no pare por cambio de reel.', ctrl:'Cinta correcta, orientación correcta, paso correcto. Reel viejo y reel nuevo escaneados antes del empalme.', how:'Operador entrenado, herramienta de empalme, escaneo', often:'Cada empalme', wrong:'Componente equivocado o invertido',
+         more:'El empalme es el momento de más riesgo en placement: la máquina sigue corriendo, el operador tiene prisa y un reel equivocado se ve igual que el correcto.' },
+    zh:{ name:'接料', does:'把新料盘的料带接到正在使用的料带末端，换料时设备不停机。', ctrl:'料带正确、方向正确、步距正确；接料前扫描旧料盘和新料盘。', how:'经培训的操作员、接料工具、扫描', often:'每次接料', wrong:'错料或极性反',
+         more:'接料是贴片中风险最高的时刻：设备在运行，操作员赶时间，错料盘看起来和正确的一模一样。' } },
+  { id:'panacim', n:3, tile:{ board:'wrongR', stamp:'ESCAPE' },
+    en:{ name:'Material verification (PanaCIM)', does:'Checks each scan against the program: slot, feeder, old reel, new reel. If something does not match, it stops the machine.', ctrl:'Verification always on. Interlock stops the machine on a mismatch. Only a certified person can clear an alarm.', how:'PanaCIM, hand scanner, interlock', often:'Every setup, splice and feeder change', wrong:'Wrong part placed on every board',
+         more:'The system only protects you if every scan is the real one. Scanning a label from the bag, a copy, or the right reel next to the wrong one beats the system and nobody knows.' },
+    es:{ name:'Verificación de material (PanaCIM)', does:'Compara cada escaneo con el programa: slot, feeder, reel viejo, reel nuevo. Si algo no coincide, detiene la máquina.', ctrl:'Verificación siempre encendida. El interlock detiene la máquina si no coincide. Solo una persona certificada puede liberar una alarma.', how:'PanaCIM, escáner de mano, interlock', often:'Cada setup, empalme y cambio de feeder', wrong:'Componente equivocado en cada tarjeta',
+         more:'El sistema solo te protege si cada escaneo es el real. Escanear la etiqueta de la bolsa, una copia o el reel correcto junto al equivocado engaña al sistema y nadie se entera.' },
+    zh:{ name:'物料验证（PanaCIM）', does:'把每次扫描与程序比对：料站、供料器、旧料盘、新料盘。不一致就停机。', ctrl:'验证始终开启；不一致时联锁停机；只有认证人员可以解除报警。', how:'PanaCIM、手持扫描枪、联锁', often:'每次上料、接料和换供料器', wrong:'每块板都贴上错料',
+         more:'只有每次扫描都是真实的，系统才能保护你。扫描包装袋上的标签、复印件，或扫描旁边正确的料盘，都会骗过系统，而且没人知道。' } },
+  { id:'nozzle', n:4, tile:{ board:'missing', stamp:'AOI' },
+    en:{ name:'Placement head and nozzles', does:'Each nozzle picks a part with vacuum, carries it and places it on the paste.', ctrl:'Right nozzle for the part. Vacuum checked. Nozzles clean and not worn. Pick rate per nozzle watched.', how:'Set-up sheet, program, nozzle cleaner, PM', often:'Every changeover; cleaning per PM', wrong:'Dropped, shifted or cracked parts',
+         more:'A dirty nozzle loses vacuum: it drops parts on the way or on the board. Watch the pick rate per nozzle: world class is about 99.95 percent. One nozzle far below the rest is the one to clean.' },
+    es:{ name:'Cabezal y nozzles', does:'Cada nozzle levanta un componente con vacío, lo lleva y lo coloca sobre la pasta.', ctrl:'Nozzle correcto para el componente. Vacío verificado. Nozzles limpios y sin desgaste. Tasa de pick por nozzle vigilada.', how:'Hoja de setup, programa, limpiador de nozzles, PM', often:'Cada cambio de modelo; limpieza según PM', wrong:'Componentes tirados, corridos o estrellados',
+         more:'Un nozzle sucio pierde vacío: tira componentes en el camino o sobre la tarjeta. Vigila la tasa de pick por nozzle: clase mundial es cerca de 99.95 por ciento. El nozzle muy por debajo del resto es el que hay que limpiar.' },
+    zh:{ name:'贴装头和吸嘴', does:'每个吸嘴用真空吸起元件，搬运并贴到焊膏上。', ctrl:'吸嘴与元件匹配；真空已检查；吸嘴清洁无磨损；监控每个吸嘴的吸取率。', how:'上料表、程序、吸嘴清洗机、预防保养', often:'每次换线；按保养计划清洗', wrong:'元件掉落、偏移或破裂',
+         more:'脏吸嘴会失去真空：在途中或板上掉件。监控每个吸嘴的吸取率：世界级约为 99.95%。明显低于其他吸嘴的那个就是要清洗的。' } },
+  { id:'camera', n:5, tile:{ board:'shift', stamp:'AOI' },
+    en:{ name:'Component camera', does:'Looks at each part on the nozzle from below: size, leads and angle. The head corrects the angle before placing.', ctrl:'Focus, lighting and recognition criteria. Calibration with a golden sample.', how:'Calibration, golden sample, part library', often:'Per control plan', wrong:'Offset or rotated parts',
+         more:'When the camera rejects many parts, the answer is to clean it or call the technician. Opening the part tolerance in the library to stop the errors lets bent or wrong parts through.' },
+    es:{ name:'Cámara de componentes', does:'Mira desde abajo cada componente en el nozzle: tamaño, terminales y ángulo. El cabezal corrige el ángulo antes de colocar.', ctrl:'Foco, iluminación y criterios de reconocimiento. Calibración con muestra patrón.', how:'Calibración, muestra patrón, librería de componentes', often:'Según plan de control', wrong:'Componentes corridos o girados',
+         more:'Cuando la cámara rechaza muchos componentes, la respuesta es limpiarla o llamar al técnico. Abrir la tolerancia del componente en la librería para quitar los errores deja pasar componentes doblados o equivocados.' },
+    zh:{ name:'元件识别相机', does:'从下方检查吸嘴上的每个元件：尺寸、引脚和角度。贴装前贴装头会修正角度。', ctrl:'对焦、照明和识别标准；用标准样品校准。', how:'校准、标准样品、元件库', often:'按控制计划', wrong:'元件偏移或旋转',
+         more:'相机大量抛料时，应清洁相机或通知技术员。为消除报警而放宽元件库公差，会让引脚弯曲或错误的元件通过。' } },
+  { id:'program', n:6, tile:{ board:'offset', stamp:'AOI' },
+    en:{ name:'Board camera and program', does:'Reads the fiducial marks to find the board, then places every part where the program says.', ctrl:'Right program and revision for the product. Fiducials read on every board. First article checked on a sticky board.', how:'Control plan, set-up sheet, sticky board', often:'Every changeover', wrong:'Parts in the wrong place, or all parts shifted',
+         more:'The sticky board is the first article: a board with double sided tape runs with no paste, and the inspector checks location, polarity, accuracy and value of every part before production.' },
+    es:{ name:'Cámara de tarjeta y programa', does:'Lee los fiduciales para encontrar la tarjeta y coloca cada componente donde dice el programa.', ctrl:'Programa y revisión correctos para el producto. Fiduciales leídos en cada tarjeta. Primer artículo revisado en sticky board.', how:'Plan de control, hoja de setup, sticky board', often:'Cada cambio de modelo', wrong:'Componentes en lugar equivocado, o todos corridos',
+         more:'El sticky board es el primer artículo: una tarjeta con cinta doble cara corre sin pasta y el inspector revisa ubicación, polaridad, precisión y valor de cada componente antes de producir.' },
+    zh:{ name:'基板相机和程序', does:'读取基准点找到电路板，然后按程序把每个元件贴到位。', ctrl:'产品的程序和版本正确；每块板都读取基准点；用粘板做首件检查。', how:'控制计划、上料表、粘板', often:'每次换线', wrong:'元件位置错误或整体偏移',
+         more:'粘板就是首件：贴有双面胶的板子在不印焊膏的情况下过机，检验员在生产前检查每个元件的位置、极性、精度和值。' } },
+];
+const PART = Object.fromEntries(PARTS.map(p=>[p.id,p]));
+
+// what the placed board looks like
+const DEFECT_CAP = {
+  good:{ en:'Every part on its pads', es:'Cada componente sobre sus pads', zh:'每个元件都在焊盘上' },
+  missing:{ en:'Parts missing, one part loose on the board', es:'Faltan componentes, uno suelto sobre la tarjeta', zh:'缺件，板上有一个散落元件' },
+  shift:{ en:'Parts shifted and turned on the pads', es:'Componentes corridos y girados en los pads', zh:'元件在焊盘上偏移和旋转' },
+  billboard:{ en:'Parts of one feeder on their side or missing', es:'Componentes de un feeder de lado o faltantes', zh:'同一供料器的元件侧立或缺失' },
+  wrongR:{ en:'Wrong marking on the resistors of one feeder', es:'Marcado equivocado en las resistencias de un feeder', zh:'同一供料器的电阻丝印错误' },
+  wrongC:{ en:'Looks perfect: wrong capacitor value, no marking to see', es:'Se ve perfecta: valor de capacitor equivocado, sin marcado que ver', zh:'看起来完美：电容值错误，但没有丝印可看' },
+  offset:{ en:'Every part shifted the same way', es:'Todos los componentes corridos hacia el mismo lado', zh:'所有元件向同一方向偏移' },
+  rev:{ en:'One row of parts not placed', es:'Una fila de componentes sin colocar', zh:'一排元件没有贴装' },
+};
+const OUTCOME_CAP = {
+  aoi:{ en:'Caught at AOI: the boards need rework. It costs time, and every rework is a new risk.', es:'Lo atrapa el AOI: las tarjetas necesitan retrabajo. Cuesta tiempo y cada retrabajo es un riesgo nuevo.', zh:'在 AOI 被拦截：电路板需要返修。耗费时间，而且每次返修都带来新的风险。' },
+  escape:{ en:'Escape: AOI cannot see it. The wrong part is found at ICT, at the customer, or in the field.', es:'Escape: el AOI no lo puede ver. El componente equivocado aparece en ICT, con el cliente o en campo.', zh:'漏检：AOI 看不出来。错料会在 ICT、客户处或使用现场才被发现。' },
+  waste:{ en:'Waste: parts go to the dump box and the machine stops for errors. Output drops and reels run out early.', es:'Desperdicio: los componentes van a la caja de descarte y la máquina se detiene por errores. Baja la producción y los reels se acaban antes.', zh:'浪费：元件被抛入废料盒，设备因报警停机。产出下降，料盘提前用完。' },
+};
+
+const FAULTS = {
+  feeder:[
+    { id:'cal', board:'billboard', outcome:'aoi',
+      en:{ name:'Feeder out of calibration', see:'The calibration tag on the feeder in slot 13 shows a past date. Its parts stand on their side or are missing.', why:'The feeder was not sent to the calibration jig on time. The pick point moved, so the nozzle picks the part on its edge.' },
+      es:{ name:'Feeder fuera de calibración', see:'La etiqueta de calibración del feeder del slot 13 tiene una fecha pasada. Sus componentes quedan de lado o faltan.', why:'El feeder no se mandó al jig de calibración a tiempo. El punto de pick se movió y el nozzle levanta el componente de canto.' },
+      zh:{ name:'供料器未校准', see:'13 号料站供料器的校准标签日期已过，它的元件侧立或缺失。', why:'供料器没有按时送校准治具。吸取点偏移，吸嘴把元件侧着吸起。' } },
+    { id:'cover', board:'missing', outcome:'waste',
+      en:{ name:'Cover tape not peeling', see:'The cover tape of slot 11 is torn and caught in the feeder. The dump box fills up and the screen shows pick errors on slot 11.', why:'The feeder was loaded in a hurry and the cover tape was not threaded right.' },
+      es:{ name:'Cinta cubierta sin despegar', see:'La cinta cubierta del slot 11 está rota y atorada en el feeder. La caja de descarte se llena y la pantalla muestra errores de pick en el slot 11.', why:'El feeder se cargó con prisa y la cinta cubierta no se enhebró bien.' },
+      zh:{ name:'盖带剥离不良', see:'11 号料站的盖带断裂并卡在供料器里。废料盒越来越满，屏幕显示 11 号料站吸取报警。', why:'上料太匆忙，盖带没有穿好。' } } ],
+  splice:[
+    { id:'wrong', board:'wrongC', outcome:'escape',
+      en:{ name:'Wrong reel spliced', see:'The new reel on slot 13 says 10 uF; the program needs 1 uF. The board looks perfect. PanaCIM shows the splice as OK because the label of the old bag was scanned.', why:'The operator scanned the label kept from the last reel, not the reel in the hand. Same size, same color: nobody can see it.' },
+      es:{ name:'Reel equivocado empalmado', see:'El reel nuevo del slot 13 dice 10 uF; el programa pide 1 uF. La tarjeta se ve perfecta. PanaCIM muestra el empalme como OK porque se escaneó la etiqueta de la bolsa anterior.', why:'El operador escaneó la etiqueta guardada del reel anterior, no el reel que tenía en la mano. Mismo tamaño, mismo color: nadie lo puede ver.' },
+      zh:{ name:'接错料盘', see:'13 号料站的新料盘标示 10 uF，程序要求 1 uF。板子看起来完美。PanaCIM 显示接料合格，因为扫描的是上一个包装袋的标签。', why:'操作员扫描的是留下来的旧标签，而不是手里的料盘。尺寸相同、颜色相同：没人看得出来。' } },
+    { id:'pitch', board:'billboard', outcome:'aoi',
+      en:{ name:'Splice out of pitch', see:'The splice clip on slot 13 joins the two tapes one pocket off. Right after the splice, parts stand on their side or are missing.', why:'The tapes were not aligned on the sprocket holes in the splice tool.' },
+      es:{ name:'Empalme fuera de paso', see:'El clip del empalme del slot 13 une las dos cintas con un bolsillo de diferencia. Justo después del empalme los componentes quedan de lado o faltan.', why:'Las cintas no se alinearon en los barrenos de arrastre de la herramienta de empalme.' },
+      zh:{ name:'接料步距错位', see:'13 号料站的接料片把两段料带错开了一个料穴。接料后元件侧立或缺失。', why:'在接料工具上没有按定位孔对齐料带。' } } ],
+  panacim:[
+    { id:'off', board:'wrongR', outcome:'escape',
+      en:{ name:'Verification switched off', see:'The PanaCIM screen shows VERIFY OFF. Slots 10 and 12 were swapped after a jam: the resistors read 102 where the program needs 103.', why:'Verification was turned off to keep the line running during a server problem, and nobody turned it back on.' },
+      es:{ name:'Verificación apagada', see:'La pantalla de PanaCIM muestra VERIFY OFF. Los slots 10 y 12 se intercambiaron después de un atoramiento: las resistencias dicen 102 donde el programa pide 103.', why:'Se apagó la verificación para que la línea siguiera durante una falla del servidor y nadie la volvió a encender.' },
+      zh:{ name:'验证被关闭', see:'PanaCIM 屏幕显示 VERIFY OFF。卡料后 10 号和 12 号料站对调了：程序要求 103，电阻却印着 102。', why:'服务器故障时为了让产线继续运行关闭了验证，之后没人重新开启。' } },
+    { id:'override', board:'wrongC', outcome:'escape',
+      en:{ name:'Mismatch alarm overridden', see:'PanaCIM showed MISMATCH on slot 13, then OVERRIDE by a shared login. The machine kept running.', why:'Someone used a shared password to clear the alarm instead of finding the right reel.' },
+      es:{ name:'Alarma de no coincidencia liberada', see:'PanaCIM mostró MISMATCH en el slot 13 y luego OVERRIDE con un usuario compartido. La máquina siguió corriendo.', why:'Alguien usó una contraseña compartida para quitar la alarma en vez de buscar el reel correcto.' },
+      zh:{ name:'强行解除不一致报警', see:'PanaCIM 在 13 号料站显示 MISMATCH，随后被共享账号 OVERRIDE，设备继续运行。', why:'有人用共享密码清除了报警，而不是去找正确的料盘。' } } ],
+  nozzle:[
+    { id:'dirty', board:'missing', outcome:'aoi',
+      en:{ name:'Dirty nozzle', see:'Nozzle 5 has flux and paste on the tip. Its pick rate on the screen is far below the others, and parts are missing on the board.', why:'Nozzles were not cleaned per the PM plan. Less vacuum: the part falls on the way or slides off on the board.' },
+      es:{ name:'Nozzle sucio', see:'El nozzle 5 tiene flux y pasta en la punta. Su tasa de pick en la pantalla está muy por debajo de los demás y faltan componentes en la tarjeta.', why:'No se limpiaron los nozzles según el plan de PM. Menos vacío: el componente se cae en el camino o se resbala sobre la tarjeta.' },
+      zh:{ name:'吸嘴脏污', see:'5 号吸嘴尖端粘有助焊剂和焊膏。屏幕上它的吸取率远低于其他吸嘴，板上缺件。', why:'没有按保养计划清洗吸嘴。真空不足：元件在途中掉落或在板上滑开。' } },
+    { id:'worn', board:'shift', outcome:'aoi',
+      en:{ name:'Worn nozzle tip', see:'Nozzle 5 has a chipped tip. Parts land shifted and turned on the pads.', why:'The nozzle passed its life count and was not replaced. The part tilts on the tip.' },
+      es:{ name:'Punta de nozzle gastada', see:'El nozzle 5 tiene la punta despostillada. Los componentes caen corridos y girados en los pads.', why:'El nozzle pasó su vida útil y no se cambió. El componente se ladea en la punta.' },
+      zh:{ name:'吸嘴磨损', see:'5 号吸嘴尖端有缺口。元件贴在焊盘上偏移并旋转。', why:'吸嘴超过使用寿命没有更换，元件在吸嘴上倾斜。' } } ],
+  camera:[
+    { id:'dirty', board:'good', outcome:'waste',
+      en:{ name:'Dirty camera glass', see:'Dust and flux on the camera glass. The camera rejects good parts: the dump box fills up and the machine stops again and again.', why:'The camera glass was not cleaned per the PM plan.' },
+      es:{ name:'Vidrio de cámara sucio', see:'Polvo y flux en el vidrio de la cámara. La cámara rechaza componentes buenos: la caja de descarte se llena y la máquina para una y otra vez.', why:'No se limpió el vidrio de la cámara según el plan de PM.' },
+      zh:{ name:'相机玻璃脏污', see:'相机玻璃上有灰尘和助焊剂。相机把良品判为不良：废料盒变满，设备反复停机。', why:'没有按保养计划清洁相机玻璃。' } },
+    { id:'tol', board:'shift', outcome:'aoi',
+      en:{ name:'Part tolerance opened', see:'The screen shows the part data of the 0603 parts edited at 03:10, with the tolerance at 60 percent. No more errors, but parts land turned.', why:'To stop the recognition errors, someone opened the tolerance in the library instead of finding the cause.' },
+      es:{ name:'Tolerancia del componente abierta', see:'La pantalla muestra los datos de los componentes 0603 editados a las 03:10, con la tolerancia en 60 por ciento. Ya no hay errores, pero los componentes caen girados.', why:'Para quitar los errores de reconocimiento, alguien abrió la tolerancia en la librería en vez de buscar la causa.' },
+      zh:{ name:'元件公差被放宽', see:'屏幕显示 0603 元件数据在 03:10 被修改，公差为 60%。不再报警，但元件贴歪了。', why:'为了消除识别报警，有人放宽了元件库公差，而没有查找原因。' } } ],
+  program:[
+    { id:'fid', board:'offset', outcome:'aoi',
+      en:{ name:'Fiducial skipped', see:'The screen shows FIDUCIAL: SKIP. Every part on the board is shifted the same way.', why:'The fiducial read was set to skip after errors on a dirty board, so the machine places by the edge of the board only.' },
+      es:{ name:'Fiducial omitido', see:'La pantalla muestra FIDUCIAL: SKIP. Todos los componentes de la tarjeta están corridos hacia el mismo lado.', why:'La lectura de fiduciales se puso en omitir después de errores con una tarjeta sucia, y la máquina coloca solo por la orilla de la tarjeta.' },
+      zh:{ name:'跳过基准点', see:'屏幕显示 FIDUCIAL: SKIP。板上所有元件都向同一方向偏移。', why:'因板面脏导致报警后，基准点识别被设为跳过，设备只按板边定位贴装。' } },
+    { id:'rev', board:'rev', outcome:'aoi',
+      en:{ name:'Wrong program revision', see:'The screen shows program REV A; the board says REV B. One row of capacitors is not placed.', why:'The old program was loaded at the changeover and no sticky board was run.' },
+      es:{ name:'Revisión de programa equivocada', see:'La pantalla muestra el programa REV A; la tarjeta dice REV B. Una fila de capacitores no se coloca.', why:'Se cargó el programa viejo en el cambio de modelo y no se corrió sticky board.' },
+      zh:{ name:'程序版本错误', see:'屏幕显示程序 REV A，板子是 REV B。有一排电容没有贴装。', why:'换线时加载了旧程序，也没有做粘板首件。' } } ],
+};
+
+const GUIDE = [
+  { kind:'text', key:'intro',
+    en:{ t:'Meet the placement machine', x:'The placement machine picks each part from its reel and places it on the paste, more than 30,000 parts per hour. Most of the risk is not in the speed: it is in the material. The right reel must be in the right slot, every splice must be the right part, and every nozzle must hold its part. Six parts make it work.' },
+    es:{ t:'Conoce la máquina de placement', x:'La máquina de placement levanta cada componente de su reel y lo coloca sobre la pasta, más de 30,000 componentes por hora. La mayor parte del riesgo no está en la velocidad: está en el material. El reel correcto debe estar en el slot correcto, cada empalme debe ser el componente correcto y cada nozzle debe sostener su componente. Seis partes lo hacen funcionar.' },
+    zh:{ t:'认识贴片机', x:'贴片机从料盘吸取每个元件并贴到焊膏上，每小时超过 30,000 个。大部分风险不在速度，而在物料：正确的料盘必须在正确的料站，每次接料都必须是正确的元件，每个吸嘴都必须吸牢元件。六个部件协同工作。' } },
+  { kind:'part', id:'feeder' },
+  { kind:'part', id:'splice' },
+  { kind:'part', id:'panacim' },
+  { kind:'chart', k:0,
+    en:{ t:'The four scans of a splice', x:'PanaCIM checks each step before the next one: 1 the slot, 2 the feeder, 3 the old reel that is running, 4 the new reel in your hand. Only when all four match the program can you join the tapes. Scanning the old reel proves you are on the right feeder; scanning the new one proves it is the same part.' },
+    es:{ t:'Los cuatro escaneos de un empalme', x:'PanaCIM revisa cada paso antes del siguiente: 1 el slot, 2 el feeder, 3 el reel viejo que está corriendo, 4 el reel nuevo que tienes en la mano. Solo cuando los cuatro coinciden con el programa puedes unir las cintas. Escanear el reel viejo prueba que estás en el feeder correcto; escanear el nuevo prueba que es el mismo componente.' },
+    zh:{ t:'接料的四次扫描', x:'PanaCIM 每一步都核对后才进入下一步：1 料站，2 供料器，3 正在使用的旧料盘，4 手中的新料盘。四项都与程序一致才能接料。扫描旧料盘证明你在正确的供料器上；扫描新料盘证明是相同的元件。' } },
+  { kind:'part', id:'nozzle' },
+  { kind:'chart', k:1,
+    en:{ t:'Pick rate per nozzle', x:'The machine counts picks and rejects for each nozzle. Here seven nozzles pick at 99.9 percent or better and nozzle 5 is at 96.8 percent. The line average still looks good: 99.6 percent. Do not look at the average: look at each nozzle. Clean or replace nozzle 5 now, before it drops a part on a board.' },
+    es:{ t:'Tasa de pick por nozzle', x:'La máquina cuenta picks y rechazos por cada nozzle. Aquí siete nozzles levantan al 99.9 por ciento o más y el nozzle 5 está en 96.8 por ciento. El promedio de la línea todavía se ve bien: 99.6 por ciento. No veas el promedio: ve cada nozzle. Limpia o cambia el nozzle 5 ahora, antes de que tire un componente sobre una tarjeta.' },
+    zh:{ t:'每个吸嘴的吸取率', x:'设备分别统计每个吸嘴的吸取和抛料。这里七个吸嘴的吸取率都在 99.9% 以上，而 5 号吸嘴只有 96.8%。整体平均值看起来还不错：99.6%。不要看平均值，要看每个吸嘴。现在就清洗或更换 5 号吸嘴，别等它把元件掉在板上。' } },
+  { kind:'part', id:'camera' },
+  { kind:'part', id:'program' },
+  { kind:'chart', k:2,
+    en:{ t:'Who catches a wrong part', x:'AOI after placement sees a missing, shifted or standing part. A wrong resistor can be seen only if the AOI reads the marking. A wrong capacitor has no marking at all: AOI cannot see it, and ICT catches it only if it can measure it. The only sure control is at the machine: the right reel, scanned for real.' },
+    es:{ t:'Quién atrapa un componente equivocado', x:'El AOI después de placement ve un componente faltante, corrido o parado. Una resistencia equivocada solo se ve si el AOI lee el marcado. Un capacitor equivocado no tiene marcado: el AOI no lo puede ver e ICT lo atrapa solo si lo puede medir. El único control seguro está en la máquina: el reel correcto, escaneado de verdad.' },
+    zh:{ t:'谁能发现错料', x:'贴片后的 AOI 能看到缺件、偏移或立碑。错误的电阻只有在 AOI 读取丝印时才能发现。错误的电容根本没有丝印：AOI 看不出来，ICT 也只有在能测量时才能发现。唯一可靠的控制在设备上：正确的料盘，真实地扫描。' } },
+  { kind:'text', key:'cycle', run:true,
+    en:{ t:'A full placement cycle', x:'Watch the order: the board comes in and is clamped. The board camera reads the fiducials. The head picks from the feeders, passes over the component camera, and places each group of parts. The screen counts picks per nozzle and shows the verification status of every slot.' },
+    es:{ t:'Un ciclo completo de placement', x:'Observa el orden: entra la tarjeta y se sujeta. La cámara de tarjeta lee los fiduciales. El cabezal levanta de los feeders, pasa sobre la cámara de componentes y coloca cada grupo de componentes. La pantalla cuenta los picks por nozzle y muestra el estado de verificación de cada slot.' },
+    zh:{ t:'完整的贴片循环', x:'注意顺序：电路板进入并被夹紧。基板相机读取基准点。贴装头从供料器吸取元件，经过元件相机，然后贴装每组元件。屏幕统计每个吸嘴的吸取情况，并显示每个料站的验证状态。' } },
+  { kind:'text', key:'bypass',
+    en:{ t:'The bypasses that hurt', x:'Every one of these keeps the line running for a few minutes and can put a wrong part on hundreds of boards: scanning a label that is not on the reel in your hand, moving a feeder to another slot without a new scan, turning verification off, clearing an alarm with a shared password, opening a tolerance to stop errors. If the system stops you, it is doing its job. Stop, fix the cause, or call your leader.' },
+    es:{ t:'Los bypass que hacen daño', x:'Cada uno de estos mantiene la línea corriendo unos minutos y puede poner un componente equivocado en cientos de tarjetas: escanear una etiqueta que no está en el reel que tienes en la mano, mover un feeder a otro slot sin escanear de nuevo, apagar la verificación, liberar una alarma con contraseña compartida, abrir una tolerancia para quitar errores. Si el sistema te detiene, está haciendo su trabajo. Detente, corrige la causa o llama a tu líder.' },
+    zh:{ t:'有害的绕过行为', x:'下面每一种做法都只能让产线多跑几分钟，却可能把错料贴到数百块板上：扫描不在手中料盘上的标签；把供料器换到其他料站却不重新扫描；关闭验证；用共享密码清除报警；为消除报警放宽公差。系统让你停下来，说明它在起作用。停下来，排除原因，或通知组长。' } },
+  { kind:'text', key:'end',
+    en:{ t:'Guided tour complete', x:'Next is operator decisions: PanaCIM and the machine raise alarms, and you decide. Then out of control, and the assessment: find the part and the cause.' },
+    es:{ t:'Recorrido guiado completo', x:'Sigue decisiones del operador: PanaCIM y la máquina dan alarmas y tú decides. Luego el descontrol y la evaluación: encuentra la parte y la causa.' },
+    zh:{ t:'引导学习完成', x:'接下来是操作员决策：PanaCIM 和设备发出报警，由你来判断。然后是失控练习和考核：找出部件和原因。' } },
+];
+
+const CAP = {
+  in:{ en:'Board in from the SPI, with paste.', es:'Entra la tarjeta desde el SPI, con pasta.', zh:'印好焊膏的电路板从 SPI 进入。' },
+  clamp:{ en:'The board is clamped on the support pins.', es:'La tarjeta se sujeta sobre los pines de soporte.', zh:'电路板被夹紧在支撑销上。' },
+  fid:{ en:'The board camera reads the fiducials.', es:'La cámara de tarjeta lee los fiduciales.', zh:'基板相机读取基准点。' },
+  pick:{ en:'The nozzles pick parts from the feeders.', es:'Los nozzles levantan componentes de los feeders.', zh:'吸嘴从供料器吸取元件。' },
+  look:{ en:'The component camera checks each part on the nozzles.', es:'La cámara de componentes revisa cada componente en los nozzles.', zh:'元件相机检查吸嘴上的每个元件。' },
+  place:{ en:'The head places the parts on the paste.', es:'El cabezal coloca los componentes sobre la pasta.', zh:'贴装头把元件贴到焊膏上。' },
+  dump:{ en:'Rejected part thrown into the dump box.', es:'Componente rechazado tirado a la caja de descarte.', zh:'不良元件被抛入废料盒。' },
+  out:{ en:'The board goes on to reflow.', es:'La tarjeta sigue al horno de reflow.', zh:'电路板流向回流焊。' },
+  scan1:{ en:'Scan 1: the slot label.', es:'Escaneo 1: la etiqueta del slot.', zh:'扫描 1：料站标签。' },
+  scan2:{ en:'Scan 2: the feeder.', es:'Escaneo 2: el feeder.', zh:'扫描 2：供料器。' },
+  scan3:{ en:'Scan 3: the old reel that is running.', es:'Escaneo 3: el reel viejo que está corriendo.', zh:'扫描 3：正在使用的旧料盘。' },
+  scan4:{ en:'Scan 4: the new reel in your hand. All four match: splice.', es:'Escaneo 4: el reel nuevo que tienes en la mano. Los cuatro coinciden: empalma.', zh:'扫描 4：手中的新料盘。四项一致：接料。' },
+  joined:{ en:'Tapes joined on the sprocket holes. The machine never stopped.', es:'Cintas unidas en los barrenos de arrastre. La máquina nunca se detuvo.', zh:'料带按定位孔接好，设备从未停机。' },
+  calj:{ en:'The feeder goes on the calibration jig: pick position and pitch.', es:'El feeder va al jig de calibración: posición de pick y paso.', zh:'供料器放上校准治具：校准吸取位置和步距。' },
+  clean:{ en:'Nozzles go to the cleaner per the PM plan.', es:'Los nozzles van al limpiador según el plan de PM.', zh:'按保养计划把吸嘴送去清洗。' },
+};
+
+const UI = {
+  mod:{ en:'MODULE 3 · PLACEMENT', es:'MÓDULO 3 · PLACEMENT', zh:'模块 3 · 贴片' },
+  title:{ en:'Pick and place', es:'Pick and place', zh:'贴片机' },
+  eyebrow:{ en:'SMT line · Module 3 · CQI-17 Table C', es:'Línea SMT · Módulo 3 · CQI-17 Tabla C', zh:'SMT 产线 · 模块 3 · CQI-17 表 C' },
+  modeName:{ learn:{en:'RECOGNIZE',es:'RECONOCER',zh:'识别'}, guided:{en:'GUIDED',es:'GUIADO',zh:'引导'}, review:{ en:'OPERATOR DECISIONS', es:'DECISIONES DEL OPERADOR', zh:'操作员决策' }, fault:{ en:'OUT OF CONTROL', es:'FUERA DE CONTROL', zh:'失控' }, assess:{ en:'ASSESSMENT', es:'EVALUACIÓN', zh:'考核' } },
+  modeBtn:{ learn:{en:'1 Recognize',es:'1 Reconocer',zh:'1 识别'}, guided:{en:'2 Guided',es:'2 Guiado',zh:'2 引导'}, review:{ en:'3 Operator decisions', es:'3 Decisiones', zh:'3 操作员决策' }, fault:{ en:'4 Out of control', es:'4 Fuera de control', zh:'4 失控' }, assess:{ en:'5 Assessment', es:'5 Evaluación', zh:'5 考核' } },
+  ctrl:{ en:'WHAT WE CONTROL', es:'QUÉ CONTROLAMOS', zh:'控制什么' },
+  how:{ en:'HOW', es:'CÓMO', zh:'如何控制' },
+  often:{ en:'HOW OFTEN', es:'CADA CUÁNTO', zh:'频率' },
+  wrong:{ en:'IF IT GOES WRONG', es:'SI FALLA', zh:'失控后果' },
+  good:{ en:'WORKING RIGHT', es:'FUNCIONANDO BIEN', zh:'正常工作' },
+  touchT:{ en:'Touch a part', es:'Toca una parte', zh:'触摸一个部件' },
+  touchX:{ en:'Touch any numbered part of the machine to see what it does, what we control, and what goes wrong when it is not controlled.', es:'Toca cualquier parte numerada de la máquina para ver qué hace, qué controlamos y qué sale mal cuando no se controla.', zh:'触摸设备上任意带编号的部件，查看它的作用、控制内容，以及失控时会出现什么问题。' },
+  seen:{ en:'PARTS SEEN', es:'PARTES VISTAS', zh:'已看部件' },
+  allSeen:{ en:'You saw all six parts. Try the guided mode, or run a cycle.', es:'Ya viste las seis partes. Prueba el modo guiado o corre un ciclo.', zh:'六个部件都看过了。试试引导模式，或运行一个循环。' },
+  step:{ en:'STEP', es:'PASO', zh:'步骤' }, of:{ en:'OF', es:'DE', zh:'/' },
+  pass:{ en:'PASS', es:'APROBADO', zh:'通过' }, fail:{ en:'NOT YET', es:'AÚN NO', zh:'未通过' },
+  score:{ en:'{c} of {t} points. You need {p} to pass.', es:'{c} de {t} puntos. Necesitas {p} para aprobar.', zh:'得分 {c} / {t}，需要 {p} 分才能通过。' },
+  again:{ en:'Press RESTART to try again, or MODE to practice out of control.', es:'Presiona REINICIAR para intentar de nuevo, o MODO para practicar el descontrol.', zh:'按“重新开始”再试一次，或按“模式”练习失控。' },
+  time:{ en:'TIME', es:'TIEMPO', zh:'时间' }, errs:{ en:'ERRORS', es:'ERRORES', zh:'错误' },
+  ctrls:{ en:'CONTROLLERS', es:'CONTROLES', zh:'手柄' }, hands:{ en:'HANDS', es:'MANOS', zh:'手' },
+  spi:{ en:'Most placement defects come from the material: the right reel, in the right slot, scanned for real.', es:'La mayoría de los defectos de placement vienen del material: el reel correcto, en el slot correcto, escaneado de verdad.', zh:'大多数贴片缺陷来自物料：正确的料盘、正确的料站、真实的扫描。' },
+  busy:{ en:'The machine is running. Wait for the cycle to finish, or press RESTART.', es:'La máquina está trabajando. Espera a que termine el ciclo o presiona REINICIAR.', zh:'设备正在运行。请等待循环结束，或按“重新开始”。' },
+  placeAR:{ en:'Point at the floor where you want the machine, then pinch or pull the trigger. Leave about one meter in front of it.', es:'Apunta al piso donde quieres la máquina y haz pinza o jala el gatillo. Deja como un metro libre al frente.', zh:'指向你想放置设备的地面，然后捏合或扣扳机。前方留出约一米空间。' },
+  placeVR:{ en:'Point at the floor where you want the machine, then pinch or pull the trigger.', es:'Apunta al piso donde quieres la máquina y haz pinza o jala el gatillo.', zh:'指向你想放置设备的地面，然后捏合或扣扳机。' },
+  placed:{ en:'Machine placed. Press ADJUST POSITION again any time.', es:'Máquina colocada. Presiona AJUSTAR POSICIÓN cuando quieras.', zh:'设备已放置。随时可再按“调整位置”。' },
+  tooClose:{ en:'Too close to you. Point a little farther away.', es:'Muy cerca de ti. Apunta un poco más lejos.', zh:'离你太近了，请指向远一点的位置。' },
+  placeOff:{ en:'Position adjustment cancelled.', es:'Ajuste de posición cancelado.', zh:'已取消位置调整。' },
+  signMoved:{ en:'Sign moved in front of you.', es:'Letrero movido frente a ti.', zh:'指示牌已移到你面前。' },
+  signMove:{ en:'Move the sign, then let go where it suits you.', es:'Mueve el letrero y suéltalo donde te acomode.', zh:'移动指示牌，在合适的位置松开。' },
+  signPlaced:{ en:'Sign placed.', es:'Letrero colocado.', zh:'指示牌已放好。' },
+  exitQ:{ en:'Press EXIT again to leave the headset view.', es:'Presiona SALIR otra vez para salir de la vista del visor.', zh:'再按一次“退出”离开头显视图。' },
+  welcome:{ en:'Welcome back to the SMT line. This is the third machine: pick and place. Here the risk is the material: the right reel in the right slot, every splice scanned for real, and every nozzle holding its part.', es:'Bienvenido de nuevo a la línea SMT. Esta es la tercera máquina: pick and place. Aquí el riesgo es el material: el reel correcto en el slot correcto, cada empalme escaneado de verdad y cada nozzle sosteniendo su componente.', zh:'欢迎回到 SMT 产线。这是第三台设备：贴片机。这里的风险在物料：正确的料盘在正确的料站，每次接料都真实扫描，每个吸嘴都吸牢元件。' },
+  help:{ en:'Click a numbered part to learn it. Right-drag to look around, scroll to zoom. In the headset, point and pinch, or pull the trigger.', es:'Haz clic en una parte numerada para aprenderla. Arrastra con clic derecho para mirar, rueda para acercar. En el visor, apunta y haz pinza o jala el gatillo.', zh:'点击带编号的部件学习。右键拖动环视，滚轮缩放。在头显中指向并捏合，或扣扳机。' },
+  note:{ en:'Generic placement module in the style of the Panasonic NPM with PanaCIM, for training. Controls and frequencies from AIAG CQI-17, Process Table C. Your line follows its own control plan and work instruction.', es:'Módulo de placement genérico al estilo Panasonic NPM con PanaCIM, para entrenamiento. Controles y frecuencias de AIAG CQI-17, Tabla de Proceso C. Tu línea sigue su propio plan de control e instrucción de trabajo.', zh:'仿松下 NPM 和 PanaCIM 风格的通用贴片模块，仅供培训。控制项和频率来自 AIAG CQI-17 过程表 C。你的产线以自己的控制计划和作业指导书为准。' },
+  parts:{ en:'Parts', es:'Partes', zh:'部件' },
+  wStart:{ en:'Start', es:'Iniciar', zh:'开始' }, wQuiet:{ en:'Start without voice', es:'Iniciar sin voz', zh:'无语音开始' },
+  bAR:{ en:'Start in passthrough', es:'Iniciar en passthrough', zh:'以透视模式开始' }, bVR:{ en:'Full VR', es:'VR completo', zh:'完全 VR' },
+  noXR:{ en:'Headset buttons turn on only in the Meta Quest Browser, opened from your own HTTPS link. On this screen you practice with the mouse.', es:'Los botones del visor solo se activan en el Meta Quest Browser, abierto desde tu propio enlace HTTPS. En esta pantalla practicas con el mouse.', zh:'头显按钮只在 Meta Quest 浏览器中通过你自己的 HTTPS 链接打开时可用。在此屏幕上可用鼠标练习。' },
+  xrFail:{ en:'The headset session could not start. Press the button again.', es:'No se pudo iniciar la sesión del visor. Presiona el botón otra vez.', zh:'头显会话无法启动，请再按一次按钮。' },
+  faultPick:{ en:'Put a part out of control', es:'Descontrola una parte', zh:'让一个部件失控' },
+  faultPickX:{ en:'Touch a numbered part, then choose how it goes out of control. Run the cycle and look at the board and the screen.', es:'Toca una parte numerada y elige cómo se descontrola. Corre el ciclo y mira la tarjeta y la pantalla.', zh:'触摸带编号的部件，选择它如何失控。运行循环，查看电路板和屏幕。' },
+  howFail:{ en:'How does it go out of control?', es:'¿Cómo se descontrola?', zh:'它如何失控？' },
+  normal:{ en:'Back to normal', es:'Volver a normal', zh:'恢复正常' },
+  faultSet:{ en:'Out of control: {f}. Look at the machine, then press RUN CYCLE.', es:'Descontrolado: {f}. Observa la máquina y presiona CORRER CICLO.', zh:'已失控：{f}。观察设备，然后按“运行循环”。' },
+  normalSet:{ en:'The machine is back to normal.', es:'La máquina volvió a normal.', zh:'设备已恢复正常。' },
+  inspect:{ en:'Look at the placed board with the loupe, and at the machine screen.', es:'Revisa la tarjeta colocada con la lupa y mira la pantalla de la máquina.', zh:'用放大镜检查贴好的电路板，并查看设备屏幕。' },
+  see:{ en:'WHAT YOU SEE IN THE MACHINE', es:'LO QUE VES EN LA MÁQUINA', zh:'在设备上看到的' },
+  defect:{ en:'WHAT HAPPENS', es:'QUÉ PASA', zh:'结果' },
+  why:{ en:'WHY', es:'POR QUÉ', zh:'原因' },
+  prevent:{ en:'THE CONTROL THAT PREVENTS IT', es:'EL CONTROL QUE LO EVITA', zh:'预防的控制' },
+  loupe:{ en:'LOUPE', es:'LUPA', zh:'放大镜' },
+  loupeDesk:{ en:'Click the board to move the loupe.', es:'Haz clic en la tarjeta para mover la lupa.', zh:'点击电路板移动放大镜。' },
+  loupeXR:{ en:'Point at the board, or grab the loupe and move it over the board.', es:'Apunta a la tarjeta, o toma la lupa y muévela sobre la tarjeta.', zh:'指向电路板，或拿起放大镜在板上移动。' },
+  aRun:{ en:'Board {i} of {t} is being placed. Watch the machine.', es:'Se coloca la tarjeta {i} de {t}. Observa la máquina.', zh:'正在贴装第 {i} / {t} 块板，请观察设备。' },
+  aInspect:{ en:'Look at the board with the loupe, at the screen and at the machine. Then touch the part that went out of control.', es:'Revisa la tarjeta con la lupa, la pantalla y la máquina. Luego toca la parte que se descontroló.', zh:'用放大镜查看电路板、屏幕和设备，然后触摸失控的部件。' },
+  aWhich:{ en:'What went out of control?', es:'¿Qué se descontroló?', zh:'什么失控了？' },
+  aOK:{ en:'Correct: {n}, {f}.', es:'Correcto: {n}, {f}.', zh:'正确：{n}，{f}。' },
+  aPartOK:{ en:'Right part, wrong cause. It was: {f}.', es:'Parte correcta, causa equivocada. Fue: {f}.', zh:'部件正确，原因错误。实际是：{f}。' },
+  aBad:{ en:'Not this part. It was {n}: {f}.', es:'No es esta parte. Fue {n}: {f}.', zh:'不是这个部件。实际是{n}：{f}。' },
+  aWait:{ en:'Wait for the board to come out.', es:'Espera a que salga la tarjeta.', zh:'请等待电路板送出。' },
+  nextQ:{ en:'Press CONTINUE for the next one.', es:'Presiona CONTINUAR para la siguiente.', zh:'按“继续”进入下一题。' },
+  board:{ en:'BOARD', es:'TARJETA', zh:'电路板' }, pts:{ en:'POINTS', es:'PUNTOS', zh:'得分' },
+  startQuiz:{ en:'Assessment: six boards with a hidden problem, and four alarms to decide. Find the part and the cause, and make the right call.', es:'Evaluación: seis tarjetas con un problema oculto y cuatro alarmas por decidir. Encuentra la parte y la causa, y toma la decisión correcta.', zh:'考核：六块板各有一个隐藏问题，还有四个报警需要判断。找出部件和原因，并做出正确决定。' },
+  real:{ en:'THE REAL BOARD', es:'LA TARJETA REAL', zh:'实际电路板' },
+  reviewT:{ en:'You are the operator', es:'Tú eres el operador', zh:'你是操作员' },
+  reviewX:{ en:'PanaCIM and the machine raise alarms. For each one, decide: keep running, fix it yourself per the work instruction, or stop and call your leader or technician. A bypass is never the answer.', es:'PanaCIM y la máquina dan alarmas. En cada una decide: seguir corriendo, corregirlo tú según la instrucción de trabajo, o detener y llamar a tu líder o técnico. Un bypass nunca es la respuesta.', zh:'PanaCIM 和设备发出报警。每次都要决定：继续运行、按作业指导书自己处理，还是停机并通知组长或技术员。绕过永远不是答案。' },
+  case:{ en:'ALARM', es:'ALARMA', zh:'报警' },
+  screen:{ en:'MACHINE SCREEN', es:'PANTALLA DE LA MÁQUINA', zh:'设备屏幕' },
+  decide:{ en:'Your decision', es:'Tu decisión', zh:'你的决定' },
+  right:{ en:'Right call.', es:'Decisión correcta.', zh:'决定正确。' },
+  wrongCall:{ en:'Wrong call. The right call: {d}.', es:'Decisión equivocada. Lo correcto: {d}.', zh:'决定错误。正确的决定是：{d}。' },
+  revDone:{ en:'Operator decisions complete: {c} of {t} right.', es:'Decisiones del operador completas: {c} de {t} correctas.', zh:'操作员决策练习完成：{t} 题答对 {c} 题。' },
+  aReview:{ en:'Alarm {i} of {t}: read the screen and decide.', es:'Alarma {i} de {t}: lee la pantalla y decide.', zh:'报警 {i} / {t}：阅读屏幕并作出决定。' },
+  limits:{ en:'A bypass keeps the line running for minutes and can ship a wrong part on hundreds of boards.', es:'Un bypass mantiene la línea minutos y puede enviar un componente equivocado en cientos de tarjetas.', zh:'绕过只能让产线多跑几分钟，却可能让数百块板带着错料出货。' },
+};
+
+const BTN_TXT = {
+  next:{ en:'CONTINUE', es:'CONTINUAR', zh:'继续' }, run:{ en:'RUN CYCLE', es:'CORRER CICLO', zh:'运行循环' }, mode:{ en:'MODE', es:'MODO', zh:'模式' },
+  restart:{ en:'RESTART', es:'REINICIAR', zh:'重新开始' }, place:{ en:'ADJUST POSITION', es:'AJUSTAR POSICIÓN', zh:'调整位置' },
+  lang:{ en:'LANG', es:'IDIOMA', zh:'语言' }, come:{ en:'SIGN TO ME', es:'LETRERO A MÍ', zh:'指示牌到面前' }, exit:{ en:'EXIT', es:'SALIR', zh:'退出' }, exitQ:{ en:'EXIT?', es:'¿SALIR?', zh:'确认退出？' },
+  grab:{ en:'GRAB HERE TO MOVE', es:'TOMA AQUÍ PARA MOVER', zh:'抓住这里移动' },
+};
+const DESK_BTN = { bNext:{ en:'Continue', es:'Continuar', zh:'继续' }, bRun:{ en:'Run cycle', es:'Correr ciclo', zh:'运行循环' }, bRestart:{ en:'Restart', es:'Reiniciar', zh:'重新开始' } };
+const LANG_LABEL = { en:'EN', es:'ES', zh:'中文' };
+
+/* ---------- The bill of materials on the feeders (slots 10 to 16 feed the 0603 columns of the board) ---------- */
+const BOM = [
+  { slot:10, col:0, kind:'R', pn:'RC0603-103', val:'10k', mark:'103' },
+  { slot:11, col:1, kind:'C', pn:'CC0603-104', val:'100nF' },
+  { slot:12, col:2, kind:'R', pn:'RC0603-102', val:'1k', mark:'102' },
+  { slot:13, col:3, kind:'C', pn:'CC0603-105', val:'1uF' },
+  { slot:14, col:4, kind:'R', pn:'RC0603-220', val:'22R', mark:'220' },
+  { slot:15, col:5, kind:'C', pn:'CC0603-103', val:'10nF' },
+  { slot:16, col:6, kind:'R', pn:'RC0603-000', val:'0R', mark:'0' },
+];
+
+/* ---------- Operator decisions: the alarm is on the screen, you decide ---------- */
+const DECIDE = {
+  cont:{ en:'Keep running', es:'Seguir corriendo', zh:'继续运行' },
+  fix:{ en:'Fix it per the work instruction', es:'Corregir según la instrucción', zh:'按作业指导书处理' },
+  stop:{ en:'Stop: call leader or technician', es:'Detener: llamar a líder o técnico', zh:'停机：通知组长或技术员' },
+};
+// screen: 'verify' rows are [step, scanned, expected, result]; 'monitor' rows are nozzle pick rates in percent
+const REVIEW = [
+  { id:'mismatch', screen:'verify', decision:'fix', alarm:'MISMATCH', tone:'red',
+    rows:[['SLOT','13','13','OK'],['FEEDER','F-0613','F-0613','OK'],['OLD REEL','CC0603-105','CC0603-105','OK'],['NEW REEL','CC0603-106','CC0603-105','MISMATCH']],
+    en:{ ctx:'You are splicing slot 13. The new reel you scanned is CC0603-106; the program needs CC0603-105. The reel is the same size and color. A teammate says: just scan the old bag again.', why:'The system caught the wrong reel. Put it back, get the right reel from the kit, and scan all four again. Scanning the old bag is the bypass that ships wrong parts.' },
+    es:{ ctx:'Estás empalmando el slot 13. El reel nuevo que escaneaste es CC0603-106; el programa pide CC0603-105. El reel es del mismo tamaño y color. Un compañero dice: nada más escanea otra vez la bolsa vieja.', why:'El sistema atrapó el reel equivocado. Regrésalo, trae el reel correcto del kit y escanea los cuatro otra vez. Escanear la bolsa vieja es el bypass que envía componentes equivocados.' },
+    zh:{ ctx:'你正在给 13 号料站接料。你扫描的新料盘是 CC0603-106，程序要求 CC0603-105。料盘尺寸和颜色都一样。同事说：再扫一下旧包装袋就行了。', why:'系统拦住了错料盘。把它放回去，从配料中取正确的料盘，四项全部重新扫描。扫描旧包装袋正是导致错料出货的绕过行为。' } },
+  { id:'oldlabel', screen:'verify', decision:'stop', alarm:'OLD REEL NOT READ', tone:'amber',
+    rows:[['SLOT','13','13','OK'],['FEEDER','F-0613','F-0613','OK'],['OLD REEL','—','CC0603-105','NO READ'],['NEW REEL','—','CC0603-105','WAIT']],
+    en:{ ctx:'The label on the running reel of slot 13 is torn and will not scan. The reel is almost empty. A teammate says: skip the old reel and scan only the new one.', why:'Without the old reel scan, nobody can prove what is on that feeder now. Stop and call your leader: the parts on the feeder must be confirmed before you splice.' },
+    es:{ ctx:'La etiqueta del reel que corre en el slot 13 está rota y no escanea. El reel casi se acaba. Un compañero dice: brinca el reel viejo y escanea solo el nuevo.', why:'Sin el escaneo del reel viejo nadie puede probar qué hay ahora en ese feeder. Detente y llama a tu líder: hay que confirmar los componentes del feeder antes de empalmar.' },
+    zh:{ ctx:'13 号料站正在使用的料盘标签破损，扫描不了。料盘快用完了。同事说：跳过旧料盘，只扫新料盘。', why:'不扫描旧料盘，就没人能证明这个供料器上现在是什么料。停机并通知组长：接料前必须确认供料器上的元件。' } },
+  { id:'nozzle', screen:'monitor', decision:'fix', alarm:'NOZZLE 5 PICK ERRORS', tone:'amber', rates:[99.96,99.95,99.97,99.94,96.8,99.95,99.96,99.93],
+    en:{ ctx:'The production monitor shows nozzle 5 at 96.8 percent pick rate and falling. The other seven nozzles are above 99.9 percent. The line average is 99.6 percent.', why:'One nozzle far below the rest is a dirty or worn nozzle. Clean or replace it per the work instruction and watch the rate come back. The average hides it.' },
+    es:{ ctx:'El monitor de producción muestra el nozzle 5 con 96.8 por ciento de pick y bajando. Los otros siete nozzles están arriba de 99.9 por ciento. El promedio de la línea es 99.6 por ciento.', why:'Un nozzle muy por debajo del resto es un nozzle sucio o gastado. Límpialo o cámbialo según la instrucción de trabajo y verifica que la tasa regrese. El promedio lo esconde.' },
+    zh:{ ctx:'生产监控显示 5 号吸嘴的吸取率为 96.8% 且还在下降，其他七个吸嘴都在 99.9% 以上，整体平均 99.6%。', why:'明显低于其他吸嘴的那个，就是脏了或磨损了。按作业指导书清洗或更换，并确认吸取率恢复。平均值会掩盖问题。' } },
+  { id:'lowreel', screen:'monitor', decision:'cont', alarm:'SLOT 11: 300 PCS LEFT', tone:'green', rates:[99.96,99.95,99.97,99.94,99.95,99.95,99.96,99.93],
+    en:{ ctx:'All nozzles pick above 99.9 percent. PanaCIM warns that slot 11 has 300 parts left, about 20 minutes. The right reel is already in your kit.', why:'This is a normal warning, not a problem. Keep running and prepare the splice with all four scans before the reel ends.' },
+    es:{ ctx:'Todos los nozzles levantan arriba de 99.9 por ciento. PanaCIM avisa que al slot 11 le quedan 300 componentes, unos 20 minutos. El reel correcto ya está en tu kit.', why:'Es un aviso normal, no un problema. Sigue corriendo y prepara el empalme con los cuatro escaneos antes de que se acabe el reel.' },
+    zh:{ ctx:'所有吸嘴吸取率都在 99.9% 以上。PanaCIM 提示 11 号料站剩 300 个元件，大约 20 分钟。正确的料盘已在你的配料中。', why:'这是正常提示，不是问题。继续运行，在料盘用完前按四次扫描准备好接料。' } },
+  { id:'tol', screen:'monitor', decision:'stop', alarm:'RECOGNITION ERRORS U1', tone:'red', rates:[99.96,99.95,98.1,99.94,99.95,98.0,99.96,99.93],
+    en:{ ctx:'After a new lot of U1 was loaded, the camera rejects many U1 parts and the dump box fills. A teammate shows you how to open the part tolerance in the library so the errors stop.', why:'A new lot that the camera rejects can be a different part, bent leads, or a different package. Do not touch the library: stop and call the technician and quality.' },
+    es:{ ctx:'Después de cargar un lote nuevo de U1, la cámara rechaza muchos U1 y la caja de descarte se llena. Un compañero te enseña cómo abrir la tolerancia del componente en la librería para que paren los errores.', why:'Un lote nuevo que la cámara rechaza puede ser otro componente, terminales dobladas u otro encapsulado. No toques la librería: detén y llama al técnico y a calidad.' },
+    zh:{ ctx:'换上新批次的 U1 后，相机大量抛料，废料盒变满。同事教你在元件库里放宽公差来消除报警。', why:'相机拒收的新批次可能是不同的元件、引脚弯曲或封装不同。不要改元件库：停机并通知技术员和品质。' } },
+  { id:'server', screen:'verify', decision:'stop', alarm:'PANACIM SERVER OFFLINE', tone:'red',
+    rows:[['SERVER','—','ONLINE','OFFLINE'],['VERIFY','—','ON','NOT AVAILABLE'],['SLOT 15','—','CC0603-103','WAIT'],['SPLICES','3 waiting','—','WAIT']],
+    en:{ ctx:'The PanaCIM server is down and three splices are coming. The supervisor on the floor says: turn verification off and splice without scanning, we will fix it later.', why:'Without verification there is no protection. Stop and call your leader: run only under the approved contingency, with a second person checking each reel and a written log, and turn verification back on as soon as the server returns.' },
+    es:{ ctx:'El servidor de PanaCIM está caído y vienen tres empalmes. El supervisor en piso dice: apaga la verificación y empalma sin escanear, luego lo arreglamos.', why:'Sin verificación no hay protección. Detente y llama a tu líder: corre solo con la contingencia aprobada, con una segunda persona revisando cada reel y un registro escrito, y vuelve a encender la verificación en cuanto regrese el servidor.' },
+    zh:{ ctx:'PanaCIM 服务器宕机，接下来有三次接料。现场主管说：先关掉验证，不扫描直接接料，以后再处理。', why:'没有验证就没有保护。停机并通知组长：只能按批准的应急方案运行，由第二人核对每个料盘并书面记录，服务器恢复后立即重新开启验证。' } },
+  { id:'moved', screen:'verify', decision:'fix', alarm:'SLOT 12 NOT VERIFIED', tone:'amber',
+    rows:[['SLOT','12','12','OK'],['FEEDER','F-0610','F-0612','MISMATCH'],['REEL','RC0603-103','RC0603-102','MISMATCH'],['MACHINE','STOP','—','INTERLOCK']],
+    en:{ ctx:'After clearing a jam, a feeder went back into slot 12, but it is the feeder from slot 10. PanaCIM stopped the machine.', why:'The interlock did its job. Put each feeder back in its own slot and scan slot, feeder and reel again. Then the machine can run.' },
+    es:{ ctx:'Después de quitar un atoramiento, un feeder se regresó al slot 12, pero es el feeder del slot 10. PanaCIM detuvo la máquina.', why:'El interlock hizo su trabajo. Regresa cada feeder a su slot y escanea otra vez slot, feeder y reel. Entonces la máquina puede correr.' },
+    zh:{ ctx:'排除卡料后，一个供料器被插回 12 号料站，但它是 10 号料站的供料器。PanaCIM 已停机。', why:'联锁起了作用。把每个供料器插回自己的料站，重新扫描料站、供料器和料盘，然后设备才能运行。' } },
+  { id:'aoi', screen:'verify', decision:'stop', alarm:'AOI: WRONG MARKING R12 to R18', tone:'red',
+    rows:[['AOI','102','103','WRONG MARK'],['SLOT','10','10','—'],['LAST SPLICE','09:42','—','SUSPECT'],['BOARDS','since 09:42','—','HOLD']],
+    en:{ ctx:'The AOI reports wrong marking, 102 instead of 103, on the parts fed by slot 10. The last splice on slot 10 was at 09:42.', why:'Every board built since that splice is suspect. Stop, hold and purge those boards, call your leader and quality, and find how the wrong reel got past the scans.' },
+    es:{ ctx:'El AOI reporta marcado equivocado, 102 en vez de 103, en los componentes del slot 10. El último empalme del slot 10 fue a las 09:42.', why:'Toda tarjeta hecha desde ese empalme es sospechosa. Detén, retén y purga esas tarjetas, llama a tu líder y a calidad, y encuentra cómo pasó el reel equivocado por los escaneos.' },
+    zh:{ ctx:'AOI 报告 10 号料站供料的元件丝印错误：应为 103，实为 102。10 号料站上次接料在 09:42。', why:'自那次接料以来生产的每块板都可疑。停机，隔离并清查这些板，通知组长和品质，查清错料盘是如何通过扫描的。' } },
+];
+
+
+const $ = id => document.getElementById(id);
+const L = o => o[state.lang] ?? o.en;
+const fillT = (s, m) => s.replace(/\{(\w)\}/g, (_,k)=>m[k] ?? '');
+
+/* ---------- Dimensions (meters, machine frame: x along the conveyor, z toward the operator, y up) ---------- */
+const MW = 1.10, MD = 1.10;            // footprint of one NPM class placement module (feeder cart in front)
+const CONV_Y = 0.95;                   // SMEMA transport height: top of the belts
+const PCB_T = 0.0016, BW = 0.25, BD = 0.20;
+const SY = 1.03;                       // bottom of the stencil foil
+const LIFT = SY - (CONV_Y + PCB_T);    // table travel from transport to print height
+const FOIL_T = 0.0008;
+const HEAD_Y = 1.36;
+const BOARD_Z = -0.12;                 // board center on the conveyor, behind the feeders
+const FY = 0.968;                      // top of the feeders: the pick point
+const PICK_Z = 0.125;                  // z of the pick points
+const CAMC = { x:0.06, z:0.035 };      // component camera, looking up
+const CAM_Y = 0.995;
+const CAM_PARK = { x:-0.42, z:-0.40 };
+const FIDS = [ { x:-0.115, z:0.09 }, { x:0.115, z:-0.09 } ];
+const WIPE_PARK = 0.40, WIPE_END = -0.24;
+const STATION_Z = -1.35;
+
+/* ---------- State ---------- */
+const state = { lang:'en', mode:'learn', sel:null, hover:null, seen:new Set(), g:0, quiz:null, t0:0, errors:0, msg:{text:'',tone:'info'},
+  voice:true, welcomed:false, calibrating:false, ghost:false, ghostAuto:false, rigHolder:null, wantAnchor:false, cycles:0 };
+
+/* ---------- Renderer, scene, camera ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.xr.enabled = true;
+try{ renderer.xr.setFoveation(0.4); }catch(e){}
+$('stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const BG = new THREE.Color(0x121619); scene.background = BG;
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.04, 40);
+camera.position.set(1.15, 1.85, STATION_Z + 2.15);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.98, STATION_Z + 0.25);
+controls.mouseButtons = { LEFT:-1, MIDDLE:THREE.MOUSE.DOLLY, RIGHT:THREE.MOUSE.ROTATE };
+controls.touches = { ONE:THREE.TOUCH.ROTATE, TWO:THREE.TOUCH.DOLLY_PAN };
+controls.enableDamping = true; controls.minDistance = 0.25; controls.maxDistance = 4.0;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xe2ebf0, 0x2a2f33, 0.55));
+const sun = new THREE.DirectionalLight(0xffffff, 1.3); sun.position.set(1.2, 3.0, 1.6); scene.add(sun);
+const fill = new THREE.DirectionalLight(0x9fc4ff, 0.3); fill.position.set(-1.5, 1.5, -1); scene.add(fill);
+
+/* ---------- Helpers ---------- */
+const V3 = (x,y,z) => new THREE.Vector3(x,y,z);
+const M = (color, o={}) => new THREE.MeshStandardMaterial({ color, roughness:o.r ?? 0.6, metalness:o.m ?? 0, ...(o.x||{}) });
+const box = (w,h,d,mat) => new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+const rbox = (w,h,d,r,mat,seg=3) => new THREE.Mesh(new RoundedBoxGeometry(w,h,d,seg,Math.min(r, w/2-1e-4, h/2-1e-4, d/2-1e-4)), mat);
+const cyl = (rt,rb,h,mat,s=24) => new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,s), mat);
+const at = (o,x,y,z) => { o.position.set(x,y,z); return o; };
+function canvasTex(w,h,draw,srgb=true){ const c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d'); draw(g,w,h); const t=new THREE.CanvasTexture(c); if (srgb) t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8; return t; }
+function roundRect(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function rng(seed){ let a=seed>>>0; return ()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+const ease = k => k<0.5 ? 2*k*k : 1-Math.pow(-2*k+2,2)/2;
+const lerp = (a,b,k) => a+(b-a)*k;
+const STREAK_X = 47;   // mm on the board: where a nicked blade leaves its line
+const STEN_ROT = 0.02;
+const DISPLAY = '"Barlow Condensed","Arial Narrow",sans-serif', BODY='"IBM Plex Sans",sans-serif', MONO='"IBM Plex Mono",monospace';
+const CJK = '"Noto Sans CJK SC","Noto Sans SC","PingFang SC","Microsoft YaHei","Source Han Sans SC",sans-serif';
+const noRay = o => { o.traverse(m=>{ if (m.isMesh) m.raycast=()=>{}; }); return o; };
+
+// brushed metal: fine horizontal streaks as a roughness and color variation
+const brushed = canvasTex(512,512,(g,W,H)=>{ g.fillStyle='#c8c8c8'; g.fillRect(0,0,W,H); const r=rng(7); for (let i=0;i<2600;i++){ const v=170+r()*70|0; g.fillStyle=`rgba(${v},${v},${v},0.35)`; g.fillRect(r()*W, r()*H, 20+r()*140, 1); } });
+brushed.wrapS = brushed.wrapT = THREE.RepeatWrapping;
+// light texture on painted panels so they do not read as flat plastic
+const paintTex = canvasTex(256,256,(g,W,H)=>{ g.fillStyle='#ffffff'; g.fillRect(0,0,W,H); const r=rng(3); for (let i=0;i<4000;i++){ const v=238+r()*17|0; g.fillStyle=`rgb(${v},${v},${v})`; g.fillRect(r()*W, r()*H, 1.5, 1.5); } });
+paintTex.wrapS = paintTex.wrapT = THREE.RepeatWrapping; paintTex.repeat.set(3,3);
+
+const MAT = {
+  paint: M(0xe6e8e9, { r:0.42, m:0.05, x:{ map:paintTex } }),
+  paintGrey: M(0xb9bec2, { r:0.45, m:0.1 }),
+  charcoal: M(0x2b3135, { r:0.5, m:0.25 }),
+  dark: M(0x1c2023, { r:0.55, m:0.3 }),
+  alu: M(0xc4cace, { r:0.32, m:0.9, x:{ map:brushed } }),
+  aluDark: M(0x8f979d, { r:0.4, m:0.85, x:{ map:brushed } }),
+  steel: M(0xdfe3e6, { r:0.22, m:1.0, x:{ map:brushed } }),
+  rubber: M(0x15181a, { r:0.92 }),
+  belt: M(0x232628, { r:0.85 }),
+  glass: new THREE.MeshStandardMaterial({ color:0x2a3a40, roughness:0.05, metalness:0.1, transparent:true, opacity:0.22, depthWrite:false, side:THREE.DoubleSide, envMapIntensity:1.4 }),
+  blue: M(0x2b6fe0, { r:0.4, m:0.2 }),
+  yellow: M(0xf2c230, { r:0.45 }),
+  red: M(0xd2322b, { r:0.35, m:0.1 }),
+  black: M(0x0e1012, { r:0.4, m:0.2 }),
+  white: M(0xf4f5f2, { r:0.7 }),
+};
+
+/* ---------- Room (hidden in passthrough), the same DOJO room as the other trainers ---------- */
+const room = new THREE.Group(); scene.add(room);
+{
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14,14), new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.75 }));
+  floor.rotation.x = -Math.PI/2; room.add(floor);
+  const fc=document.createElement('canvas'); fc.width=fc.height=512; const fx=fc.getContext('2d');
+  fx.fillStyle='#4a5157'; fx.fillRect(0,0,512,512);
+  for (let i=0;i<2600;i++){ const v=70+Math.random()*22; fx.fillStyle=`rgba(${v},${v+6},${v+10},0.25)`; fx.fillRect(Math.random()*512, Math.random()*512, 2, 2); }
+  fx.strokeStyle='rgba(20,24,28,0.55)'; fx.lineWidth=3; fx.strokeRect(1.5,1.5,509,509);
+  const ft=new THREE.CanvasTexture(fc); ft.colorSpace=THREE.SRGBColorSpace; ft.wrapS=ft.wrapT=THREE.RepeatWrapping; ft.repeat.set(14,14); ft.anisotropy=8;
+  floor.material.map=ft; floor.material.needsUpdate=true;
+  const lineM=new THREE.MeshBasicMaterial({ color:'#d8b420' });
+  for (const x of [-1.6, 1.6]){ const l=new THREE.Mesh(new THREE.PlaneGeometry(0.08,7), lineM); l.rotation.x=-Math.PI/2; l.position.set(x,0.002,-0.8); room.add(l); }
+  const wallM=new THREE.MeshStandardMaterial({ color:'#7d868e', roughness:0.95 }), baseM=new THREE.MeshStandardMaterial({ color:'#2b3036', roughness:0.8 });
+  const wall=(w,x,z,ry)=>{ const g=new THREE.Group(); const p=new THREE.Mesh(new THREE.PlaneGeometry(w,3.4), wallM); p.position.y=1.7; const b=new THREE.Mesh(new THREE.PlaneGeometry(w,0.15), baseM); b.position.set(0,0.075,0.002); g.add(p,b);
+    for (let k=-w/2+1.2; k<w/2; k+=1.2){ const sp=new THREE.Mesh(new THREE.PlaneGeometry(0.012,3.2), baseM); sp.position.set(k,1.7,0.001); g.add(sp); } g.position.set(x,0,z); g.rotation.y=ry; room.add(g); };
+  wall(7.6, 0, -3.4, 0); wall(6.4, -3.8, -0.2, Math.PI/2); wall(6.4, 3.8, -0.2, -Math.PI/2);
+  const st = canvasTex(2048,400,(sx)=>{ sx.fillStyle='#10283a'; sx.fillRect(0,0,2048,400); sx.strokeStyle='#7fd1ff'; sx.lineWidth=14; sx.strokeRect(14,14,2020,372); sx.textBaseline='middle';
+    const f1='700 140px system-ui, Segoe UI, Roboto, sans-serif', f2='900 180px system-ui, Segoe UI, Roboto, sans-serif';
+    sx.font=f1; const w1=sx.measureText('Technical Training').width; sx.font=f2; const w2=sx.measureText('DOJO').width; const x0=(2048-(w1+60+w2))/2;
+    sx.font=f1; sx.fillStyle='#ffffff'; sx.fillText('Technical Training', x0, 208); sx.font=f2; sx.fillStyle='#ffd27a'; sx.fillText('DOJO', x0+w1+60, 205); });
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.0,0.586), new THREE.MeshBasicMaterial({ map:st, toneMapped:false })); sign.position.set(0,2.65,-3.39); room.add(sign);
+  const glow=new THREE.MeshBasicMaterial({ color:'#dfe9f2' });
+  for (const [x,z] of [[-1.3,-1.6],[1.3,-1.6],[-1.3,0.6],[1.3,0.6]]){ const l=new THREE.Mesh(new THREE.PlaneGeometry(1.2,0.3), glow); l.rotation.x=Math.PI/2; l.position.set(x,3.3,z); room.add(l); }
+  noRay(room);
+}
+
+/* ---------- Station: the placement machine sits on the floor ---------- */
+const station = new THREE.Group(); station.position.z = STATION_Z; scene.add(station);
+const machine = new THREE.Group(); station.add(machine);
+
+// soft contact shadow so the machine sits on the floor, also in passthrough
+{ const sh = canvasTex(256,256,(g,W,H)=>{ const gr=g.createRadialGradient(W/2,H/2,10,W/2,H/2,W/2); gr.addColorStop(0,'rgba(0,0,0,0.55)'); gr.addColorStop(0.6,'rgba(0,0,0,0.3)'); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,W,H); });
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(2.6,2.3), new THREE.MeshBasicMaterial({ map:sh, transparent:true, depthWrite:false }));
+  p.rotation.x=-Math.PI/2; p.position.set(0,0.002,0.25); machine.add(noRay(p)); }
+
+// every part keeps its own materials so it can light up on its own
+const PART_MATS = {}; const PART_HITS = []; const pickables = [];
+function partMat(id, base){ const m = base.clone(); (PART_MATS[id] ||= []).push(m); return m; }
+function hit(id, w,h,d, parent, x,y,z){ const m = box(w,h,d, new THREE.MeshBasicMaterial({ visible:false })); at(m,x,y,z); m.userData = { kind:'part', id }; parent.add(m); pickables.push(m); PART_HITS.push(m); return m; }
+
+
+/* Base cabinet: NPM class module, light body, dark top band */
+{
+  for (const [x,z] of [[-0.48,-0.46],[0.48,-0.46],[-0.48,0.40],[0.48,0.40]]){
+    machine.add(at(cyl(0.028,0.034,0.04,MAT.dark),x,0.02,z)); machine.add(at(cyl(0.012,0.012,0.04,MAT.steel,12),x,0.055,z)); }
+  machine.add(at(rbox(MW-0.02,0.07,MD-0.02,0.01,MAT.charcoal),0,0.095,0));
+  machine.add(at(rbox(MW,0.74,MD,0.02,MAT.paint),0,0.50,0));
+  machine.add(at(rbox(MW+0.01,0.05,MD+0.01,0.01,MAT.charcoal),0,0.895,0));
+  const plate = canvasTex(512,96,(g,W,H)=>{ g.fillStyle='#2b3135'; g.fillRect(0,0,W,H); g.fillStyle='#e7ecef'; g.font=`700 54px ${DISPLAY}`; g.textBaseline='middle'; g.fillText('PLACEMENT  MODULE 2',22,50); g.fillStyle='#78BE20'; g.fillRect(W-60,24,40,46); });
+  machine.add(at(new THREE.Mesh(new THREE.PlaneGeometry(0.26,0.049), new THREE.MeshStandardMaterial({ map:plate, roughness:0.5 })), -0.28, 0.84, MD/2+0.003));
+  const vent = canvasTex(256,64,(g,W,H)=>{ g.fillStyle='#d9dcde'; g.fillRect(0,0,W,H); g.fillStyle='#2b3135'; for (let i=0;i<14;i++) roundRect(g,10+i*17.5,14,9,36,4), g.fill(); });
+  for (const z of [-0.25, 0.25]) for (const s of [-1,1]){ const v = new THREE.Mesh(new THREE.PlaneGeometry(0.34,0.09), new THREE.MeshStandardMaterial({ map:vent, roughness:0.6 })); v.rotation.y = s*Math.PI/2; at(v, s*(MW/2+0.003), 0.25, z); machine.add(v); }
+}
+/* Upper cover: frame, glass on top, sides and back so the head can be seen working */
+const UY0 = 0.92, UY1 = 1.56;
+{
+  const t=0.025;
+  for (const [x,z] of [[-MW/2+t/2,-MD/2+t/2],[MW/2-t/2,-MD/2+t/2],[-MW/2+t/2,0.20],[MW/2-t/2,0.20]]) machine.add(at(box(t,UY1-UY0,t,MAT.charcoal),x,(UY0+UY1)/2,z));
+  machine.add(at(box(MW,0.20,0.02,MAT.paint),0,UY0+0.10,-MD/2+0.01));
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(MW-0.05, UY1-UY0-0.22), MAT.glass); at(back,0,UY0+0.21+(UY1-UY0-0.22)/2,-MD/2+0.01); machine.add(noRay(back));
+  for (const s of [-1,1]){ const x = s*(MW/2-0.01);
+    // side walls with a slot for the conveyor
+    machine.add(at(box(0.02,CONV_Y-0.03-UY0,MD/2+0.20,MAT.paint),x,(UY0+CONV_Y-0.03)/2,(0.20-MD/2)/2));
+    machine.add(at(box(0.02,1.08-CONV_Y-0.02,MD/2+0.20,MAT.paint),x,(CONV_Y+0.02+1.08)/2,(0.20-MD/2)/2));
+    const gl = new THREE.Mesh(new THREE.PlaneGeometry(MD/2+0.18, UY1-1.10), MAT.glass); gl.rotation.y=Math.PI/2; at(gl,x,(1.10+UY1)/2,(0.20-MD/2)/2); machine.add(noRay(gl)); }
+  // top: dark band and glass
+  for (const z of [-MD/2+0.03, 0.18]) machine.add(at(box(MW,0.035,0.06,MAT.charcoal),0,UY1,z));
+  for (const x of [-MW/2+0.03, MW/2-0.03]) machine.add(at(box(0.06,0.035,MD/2+0.18,MAT.charcoal),x,UY1,(0.20-MD/2)/2));
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(MW-0.1, MD/2+0.10), MAT.glass); top.rotation.x=-Math.PI/2; at(top,0,UY1+0.015,(0.20-MD/2)/2); machine.add(noRay(top));
+  // front: a hood over the feeder bank, glass up to the top
+  const fw = new THREE.Mesh(new THREE.PlaneGeometry(MW-0.05, UY1-1.10), MAT.glass); at(fw,0,(1.10+UY1)/2,0.205); machine.add(noRay(fw));
+  machine.add(at(box(MW,0.03,0.04,MAT.charcoal),0,1.09,0.205));
+  const warn = canvasTex(256,96,(g,W,H2)=>{ g.fillStyle='#f2c230'; g.fillRect(0,0,W,H2); g.fillStyle='#121619'; g.font=`700 40px ${DISPLAY}`; g.textBaseline='middle'; g.fillText('CAUTION',20,30); g.font=`600 24px ${BODY}`; g.fillText('Moving head inside',20,70); });
+  machine.add(at(new THREE.Mesh(new THREE.PlaneGeometry(0.11,0.04), new THREE.MeshBasicMaterial({ map:warn })), 0.40, 1.06, 0.226));
+  machine.add(at(box(MW-0.04,0.006,MD-0.04,MAT.dark),0,UY0+0.003,0));
+}
+/* Stack light */
+const stackMats = {};
+{
+  const sg = new THREE.Group(); at(sg, 0.44, UY1+0.02, -0.42); machine.add(sg);
+  sg.add(at(cyl(0.012,0.012,0.12,MAT.alu,12),0,0.06,0)); sg.add(at(cyl(0.03,0.03,0.02,MAT.charcoal,20),0,0.13,0));
+  [['green',0x2fd06a],['amber',0xffb020],['red',0xff3b30]].forEach(([k,c],i)=>{ const m = new THREE.MeshStandardMaterial({ color:c, roughness:0.3, transparent:true, opacity:0.85, emissive:c, emissiveIntensity:0.05 }); stackMats[k]=m; sg.add(at(cyl(0.028,0.028,0.055,m,24),0,0.17+i*0.058,0)); });
+}
+/* Conveyor, clamps and support pins (part 6 with the board camera) */
+function railPair(x0, x1, parent, mats){
+  const len = x1-x0, cx = (x0+x1)/2;
+  for (const s of [-1,1]){ const z = BOARD_Z + s*(BD/2+0.008);
+    parent.add(at(box(len,0.038,0.012,mats.rail), cx, CONV_Y-0.010, z));
+    parent.add(at(box(len,0.006,0.009,mats.belt), cx, CONV_Y-0.003, BOARD_Z + s*(BD/2-0.0025)));
+    parent.add(at(box(len,0.004,0.004,mats.rail), cx, CONV_Y+0.010, BOARD_Z + s*(BD/2+0.0035))); }
+}
+railPair(-0.95, 1.05, machine, { rail:MAT.alu, belt:MAT.belt });
+for (const x of [-0.85, 0.95]){ for (const s of [-1,1]) machine.add(at(box(0.03,CONV_Y-0.03,0.03,MAT.charcoal),x,(CONV_Y-0.03)/2,BOARD_Z+s*(BD/2+0.03)));
+  machine.add(at(box(0.05,0.02,BD+0.10,MAT.charcoal),x,CONV_Y-0.04,BOARD_Z)); }
+const clampBars = []; const stopper = new THREE.Group(); const pins = new THREE.Group();
+{
+  for (const s of [-1,1]){ const b = box(0.36,0.0005,0.012,MAT.steel); b.userData.s=s; at(b,0,CONV_Y+PCB_T+0.0004,BOARD_Z+s*(BD/2+0.004)); machine.add(b); clampBars.push(b); }
+  stopper.add(at(cyl(0.006,0.006,0.03,MAT.charcoal,12),0,0,0)); at(stopper, BW/2+0.006, CONV_Y-0.01, BOARD_Z); machine.add(stopper);
+  // support pins under the board on a backup plate
+  machine.add(at(box(0.30,0.008,0.22,MAT.aluDark),0,CONV_Y-0.06,BOARD_Z));
+  for (const [x,z] of [[-0.09,-0.06],[0,-0.06],[0.09,-0.06],[-0.09,0.06],[0,0.06],[0.09,0.06],[-0.045,0],[0.045,0]]) pins.add(at(cyl(0.003,0.004,0.05,MAT.steel,10),x,0,z));
+  at(pins,0,CONV_Y-0.03,BOARD_Z); machine.add(pins);
+}
+/* XY gantry and the placement head: 8 nozzles (part 4) and the board camera (part 6) */
+const gantry = new THREE.Group(); machine.add(gantry);
+const carriage = new THREE.Group(); gantry.add(carriage);
+const NOZ = [], NOZ_DX = 0.016, NOZ_UP = 0.055;   // nozzle tips sit NOZ_UP above the feeder top when up
+const nozDirt = new THREE.Group(), nozChip = new THREE.Group();
+{
+  for (const x of [-0.50,0.50]){ machine.add(at(box(0.03,0.04,MD-0.10,MAT.aluDark),x,HEAD_Y-0.03,-0.02)); machine.add(at(box(0.018,0.012,MD-0.12,MAT.steel),x,HEAD_Y-0.004,-0.02)); }
+  gantry.add(at(rbox(1.04,0.06,0.09,0.008,MAT.paint),0,HEAD_Y+0.02,0));
+  for (const x of [-0.50,0.50]) gantry.add(at(box(0.06,0.05,0.11,MAT.charcoal),x,HEAD_Y-0.01,0));
+  carriage.add(at(box(0.16,0.04,0.10,MAT.charcoal),0,HEAD_Y-0.02,0));
+  const hM = partMat('nozzle', MAT.paint), hD = partMat('nozzle', MAT.charcoal), nM = partMat('nozzle', MAT.steel), tM = partMat('nozzle', MAT.black);
+  carriage.add(at(rbox(0.16,0.16,0.09,0.012,hM),0,HEAD_Y-0.12,0));
+  carriage.add(at(box(0.162,0.03,0.092,hD),0,HEAD_Y-0.205,0));
+  for (let i=0;i<8;i++){
+    const n = new THREE.Group(); at(n, (i-3.5)*NOZ_DX, 0, 0); carriage.add(n);
+    n.add(at(cyl(0.0045,0.0045,0.11,nM,12),0,HEAD_Y-0.275,0));
+    n.add(at(cyl(0.0032,0.0022,0.02,nM,12),0,HEAD_Y-0.34,0));
+    n.add(at(cyl(0.0024,0.0024,0.004,tM,12),0,HEAD_Y-0.352,0));
+    NOZ.push(n);
+  }
+  // nozzle 5 can carry flux and paste on the tip, or a chipped tip
+  const dM = new THREE.MeshStandardMaterial({ color:0x8a6d3a, roughness:0.9 });
+  nozDirt.add(at(cyl(0.0042,0.0034,0.008,dM,12),0,HEAD_Y-0.347,0)); NOZ[4].add(nozDirt); nozDirt.visible=false;
+  const cM = new THREE.MeshStandardMaterial({ color:0xd2322b, emissive:0x601010, roughness:0.5 });
+  nozChip.add(at(box(0.0035,0.003,0.0035,cM),0.0016,HEAD_Y-0.352,0.0016)); NOZ[4].add(nozChip); nozChip.visible=false;
+  hit('nozzle', 0.17, 0.30, 0.11, carriage, 0, HEAD_Y-0.20, 0);
+  // board camera on the side of the head, looking down
+  const bc = partMat('program', MAT.charcoal), bl = partMat('program', MAT.black);
+  carriage.add(at(rbox(0.04,0.07,0.045,0.006,bc),0.105,HEAD_Y-0.15,0.0));
+  carriage.add(at(cyl(0.012,0.013,0.02,bl,20),0.105,HEAD_Y-0.195,0));
+  hit('program', 0.05, 0.09, 0.06, carriage, 0.105, HEAD_Y-0.16, 0);
+}
+/* Feeder bank: 14 tape feeders in slots 8 to 21 (part 1), reels on the cart below */
+const FEED = {}, SLOT0 = 8, SLOTS = 14, SLOT_DX = 0.026;
+const slotX = s => (s - SLOT0 - (SLOTS-1)/2) * SLOT_DX;
+const FEED_TAGS = {}, coverLoop = new THREE.Group(), spliceClip = new THREE.Group();
+function reelLabelTex(pn, val, bad){ return canvasTex(256,256,(g,W,H)=>{ g.fillStyle='#f6f6f2'; g.fillRect(0,0,W,H); g.fillStyle=bad?'#c62a22':'#121619'; g.font=`700 30px ${MONO}`; g.fillText(pn,14,50); g.font=`700 40px ${MONO}`; g.fillText(val,14,104);
+  g.fillStyle='#121619'; for (let i=0;i<46;i++){ const w = (i*7919)%3+1; g.fillRect(14+i*5, 130, w, 70); } g.font=`500 22px ${MONO}`; g.fillText('REEL ID 7731'+String(val.length*13).padStart(2,'0'),14,232); }); }
+{
+  const fM = partMat('feeder', M(0x56616a,{ r:0.45, m:0.25 })), fT = partMat('feeder', MAT.alu), fD = partMat('feeder', M(0x161a1d,{ r:0.4 }));
+  const tapeM = new THREE.MeshStandardMaterial({ color:0x2a2d30, roughness:0.8 });
+  const reelM = new THREE.MeshStandardMaterial({ color:0x3b7fd0, roughness:0.4, transparent:true, opacity:0.7, depthWrite:false });
+  // base that holds the feeders
+  machine.add(at(box(0.42,0.04,0.44,MAT.charcoal),0,FY-0.095,0.33));
+  for (let s=SLOT0; s<SLOT0+SLOTS; s++){
+    const x = slotX(s), g = new THREE.Group(); machine.add(g);
+    g.add(at(box(0.016,0.075,0.42,fM),x,FY-0.04,0.33));
+    g.add(at(box(0.012,0.004,0.40,fT),x,FY-0.001,0.33));
+    g.add(at(box(0.008,0.0015,0.40,tapeM),x,FY+0.0015,0.33));
+    // front face: small display and a bar code
+    g.add(at(box(0.017,0.03,0.004,fD),x,FY-0.03,0.542));
+    const lab = canvasTex(64,128,(c,W,H)=>{ c.fillStyle='#fff'; c.fillRect(0,0,W,H); c.fillStyle='#111'; for (let i=0;i<16;i++) c.fillRect(6,8+i*5,52,(i*13)%3+1); c.font=`700 20px ${MONO}`; c.fillText('F'+String(600+s),4,120); });
+    const lm = new THREE.Mesh(new THREE.PlaneGeometry(0.014,0.026), new THREE.MeshBasicMaterial({ map:lab })); at(lm,x,FY-0.065,0.5445); g.add(lm);
+    // calibration tag on top near the front
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.014,0.03), new THREE.MeshBasicMaterial({ color:0xffffff })); tag.rotation.x=-Math.PI/2; at(tag,x,FY+0.0005,0.47); g.add(tag); FEED_TAGS[s]=tag;
+    // reel on the cart, standing in the yz plane, and the tape up to the feeder
+    const b = BOM.find(o=>o.slot===s);
+    const reel = new THREE.Group(); at(reel, x, 0.56, 0.74); machine.add(reel);
+    const disc = cyl(0.085,0.085,0.008,reelM,40); disc.rotation.z=Math.PI/2; reel.add(disc);
+    const hub = cyl(0.022,0.022,0.0125,MAT.white,24); hub.rotation.z=Math.PI/2; reel.add(hub);
+    const rl = new THREE.Mesh(new THREE.PlaneGeometry(0.045,0.045), new THREE.MeshBasicMaterial({ map:reelLabelTex(b?b.pn:'GEN-'+s, b?b.val:'—') })); rl.rotation.y=Math.PI/2; at(rl,0.0066,0.04,0.0); reel.add(rl);
+    const tp = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V3(x,0.64,0.74),V3(x,0.80,0.66),V3(x,FY-0.01,0.56),V3(x,FY+0.0015,0.53)]),20,0.002,4), tapeM); machine.add(noRay(tp));
+    FEED[s] = { g, reel, label:rl, x };
+    hit('feeder', 0.02, 0.08, 0.42, machine, x, FY-0.04, 0.33);
+  }
+  // torn cover tape that sticks up on slot 11
+  const ctM = new THREE.MeshStandardMaterial({ color:0xe8e4d8, roughness:0.6, side:THREE.DoubleSide, transparent:true, opacity:0.9 });
+  coverLoop.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V3(0,0,0),V3(0,0.03,0.01),V3(0,0.045,0.04),V3(0,0.02,0.06)]),16,0.0025,4), ctM));
+  at(coverLoop, slotX(11), FY+0.002, 0.20); coverLoop.visible=false; machine.add(noRay(coverLoop));
+  // splice clip on slot 13, shown during and after a splice
+  spliceClip.add(at(box(0.010,0.0025,0.018,new THREE.MeshStandardMaterial({ color:0xf2c230, metalness:0.6, roughness:0.3 })),0,0,0));
+  at(spliceClip, slotX(13), 0.80, 0.66); spliceClip.rotation.x = 0.8; spliceClip.visible=false; machine.add(noRay(spliceClip));
+  // the cart frame under the reels
+  const cartM = M(0x5a646c,{ r:0.5, m:0.3 });
+  machine.add(at(box(0.46,0.03,0.40,cartM),0,0.43,0.74));
+  for (const [x,z] of [[-0.21,0.56],[0.21,0.56],[-0.21,0.92],[0.21,0.92]]){ machine.add(at(box(0.025,0.40,0.025,cartM),x,0.24,z)); machine.add(at(cyl(0.022,0.022,0.02,MAT.rubber,16),x,0.025,z).rotateX(Math.PI/2)); }
+  machine.add(at(box(0.46,0.025,0.025,cartM),0,FY-0.13,0.555));
+  machine.add(at(box(0.025,0.30,0.025,cartM),-0.21,FY-0.27,0.555)); machine.add(at(box(0.025,0.30,0.025,cartM),0.21,FY-0.27,0.555));
+  // slot numbers and bar codes along the front rail
+  const sl = canvasTex(2048,128,(g,W,H)=>{ g.fillStyle='#f6f6f2'; g.fillRect(0,0,W,H); const w=W/SLOTS; for (let k=0;k<SLOTS;k++){ const x0=k*w; g.fillStyle='#121619'; g.font=`700 40px ${MONO}`; g.fillText(String(SLOT0+k),x0+12,42); for (let i=0;i<20;i++) g.fillRect(x0+12+i*6,58,(i*k+7)%3+1,56); g.fillStyle='#bfc5c9'; g.fillRect(x0+w-2,0,2,H); } });
+  const slm = new THREE.Mesh(new THREE.PlaneGeometry(SLOTS*SLOT_DX,0.023), new THREE.MeshBasicMaterial({ map:sl })); at(slm,0,FY-0.13,0.568); machine.add(slm);
+}
+// the feeder in slot 13 can carry an expired calibration tag
+const CALTAG = { ok:canvasTex(64,128,(g,W,H)=>{ g.fillStyle='#1d7a4f'; g.fillRect(0,0,W,H); g.fillStyle='#fff'; g.font=`700 18px ${MONO}`; g.save(); g.translate(40,120); g.rotate(-Math.PI/2); g.fillText('CAL 06/27',0,0); g.restore(); }),
+  bad:canvasTex(64,128,(g,W,H)=>{ g.fillStyle='#c62a22'; g.fillRect(0,0,W,H); g.fillStyle='#fff'; g.font=`700 18px ${MONO}`; g.save(); g.translate(40,120); g.rotate(-Math.PI/2); g.fillText('CAL 08/26',0,0); g.restore(); }) };
+for (const t of Object.values(FEED_TAGS)) t.material.map = CALTAG.ok, t.material.needsUpdate = true;
+/* Component camera between the feeders and the board (part 5), dump box and nozzle station */
+const camRing = new THREE.MeshStandardMaterial({ color:0xff4433, emissive:0xff2211, emissiveIntensity:0.3 });
+const camSmudge = new THREE.Group(); const dumpParts = new THREE.Group();
+{
+  const cM = partMat('camera', MAT.charcoal), cL = partMat('camera', MAT.black);
+  machine.add(at(box(0.09,0.06,0.07,cM),CAMC.x,FY-0.04,CAMC.z));
+  machine.add(at(cyl(0.024,0.024,0.006,cL,28),CAMC.x,FY-0.007,CAMC.z));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03,0.004,8,32), camRing); ring.rotation.x=Math.PI/2; at(ring,CAMC.x,FY-0.006,CAMC.z); machine.add(noRay(ring));
+  const smM = new THREE.MeshStandardMaterial({ color:0x9a7a4a, transparent:true, opacity:0.8, roughness:0.9 });
+  for (const [dx,dz,r] of [[0.006,0.004,0.011],[-0.008,-0.006,0.007]]){ const sm = new THREE.Mesh(new THREE.CircleGeometry(r,14), smM); sm.rotation.x=-Math.PI/2; at(sm,CAMC.x+dx,FY-0.0035,CAMC.z+dz); camSmudge.add(sm); }
+  camSmudge.visible=false; machine.add(noRay(camSmudge));
+  hit('camera', 0.10, 0.08, 0.08, machine, CAMC.x, FY-0.03, CAMC.z);
+  // dump box: rejected parts land here
+  const dM = M(0x2b3135,{ r:0.6 });
+  machine.add(at(box(0.08,0.004,0.06,dM),0.24,FY-0.03,0.035));
+  for (const [w,d,x,z] of [[0.08,0.004,0.24,0.004],[0.08,0.004,0.24,0.066],[0.004,0.06,0.20,0.035],[0.004,0.06,0.28,0.035]]) machine.add(at(box(w,0.025,d,dM),x,FY-0.018,z));
+  at(dumpParts,0.24,FY-0.026,0.035); machine.add(noRay(dumpParts));
+  const dl = canvasTex(256,64,(g,W,H)=>{ g.fillStyle='#f2c230'; g.fillRect(0,0,W,H); g.fillStyle='#121619'; g.font=`700 36px ${DISPLAY}`; g.textBaseline='middle'; g.fillText('DUMP BOX',16,34); });
+  const dlm = new THREE.Mesh(new THREE.PlaneGeometry(0.07,0.017), new THREE.MeshBasicMaterial({ map:dl })); at(dlm,0.24,FY-0.02,0.0685); machine.add(dlm);
+  // nozzle station with spare nozzles
+  machine.add(at(box(0.10,0.012,0.05,MAT.aluDark),-0.24,FY-0.02,0.035));
+  for (let i=0;i<10;i++) machine.add(at(cyl(0.004,0.003,0.02,MAT.steel,10),-0.285+(i%5)*0.02,FY-0.006,0.02+Math.floor(i/5)*0.025));
+}
+const dumpMat = new THREE.MeshStandardMaterial({ color:0x1b1c1e, roughness:0.5 });
+function setDump(n){ while (dumpParts.children.length > n) dumpParts.remove(dumpParts.children[dumpParts.children.length-1]); const r=rng(dumpParts.children.length+5);
+  while (dumpParts.children.length < Math.min(n,60)){ const p = box(0.0032,0.0012,0.0016,dumpMat); p.position.set((r()-0.5)*0.07,0,(r()-0.5)*0.05); p.rotation.y=r()*3; dumpParts.add(p); } }
+// one part that flies from the nozzle to the dump box
+const flyer = box(0.004,0.0016,0.002,dumpMat); flyer.visible=false; machine.add(noRay(flyer));
+/* PanaCIM: hand scanner on the cart and the verification terminal (part 3) */
+const scanner = new THREE.Group(), beam = new THREE.Mesh(new THREE.CylinderGeometry(0.0012,0.0012,1,6), new THREE.MeshBasicMaterial({ color:0xff2a1a, transparent:true, opacity:0.85, toneMapped:false }));
+const pcimCanvas = document.createElement('canvas'); pcimCanvas.width=640; pcimCanvas.height=440;
+const pcimTex = new THREE.CanvasTexture(pcimCanvas); pcimTex.colorSpace=THREE.SRGBColorSpace; pcimTex.anisotropy=8;
+const SCAN_HOME = V3(-0.40, 0.86, 0.80);
+{
+  const sM = partMat('panacim', M(0x2b3135,{ r:0.5 })), sY = partMat('panacim', MAT.yellow);
+  scanner.add(at(rbox(0.035,0.025,0.10,0.008,sY),0,0,0));
+  scanner.add(at(rbox(0.03,0.09,0.03,0.008,sM),0,-0.05,0.035).rotateX(0.35));
+  scanner.add(at(box(0.026,0.018,0.004,new THREE.MeshBasicMaterial({ color:0x220606 })),0,0,-0.051));
+  scanner.position.copy(SCAN_HOME); machine.add(scanner);
+  machine.add(at(box(0.06,0.05,0.06,M(0x5a646c,{ r:0.5, m:0.3 })),-0.40,0.81,0.80));
+  machine.add(at(box(0.025,0.35,0.025,M(0x5a646c,{ r:0.5, m:0.3 })),-0.42,0.62,0.80));
+  hit('panacim', 0.06, 0.16, 0.14, machine, -0.40, 0.84, 0.80);
+  beam.visible=false; machine.add(noRay(beam));
+  // terminal on a pole at the left front of the cart
+  const pole = M(0x5a646c,{ r:0.5, m:0.3 });
+  machine.add(at(cyl(0.012,0.012,1.10,pole,12),-0.66,0.55,0.70));
+  machine.add(at(cyl(0.10,0.12,0.02,MAT.charcoal,24),-0.66,0.01,0.70));
+  const tm = partMat('panacim', MAT.charcoal);
+  const term = new THREE.Group(); at(term,-0.66,1.20,0.72); term.rotation.y = 0.5; machine.add(term);
+  term.add(at(rbox(0.30,0.21,0.02,0.008,tm),0,0,0));
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.28,0.1925), new THREE.MeshBasicMaterial({ map:pcimTex, toneMapped:false })); at(scr,0,0,0.0105); term.add(noRay(scr));
+  hit('panacim', 0.30, 0.21, 0.04, term, 0, 0, 0);
+}
+/* Splice table at the right of the cart: new reel, splice tool and clips (part 2) */
+const newReel = new THREE.Group();
+{
+  const tM = M(0x5a646c,{ r:0.5, m:0.3 }), sp = partMat('splice', MAT.yellow), sd = partMat('splice', MAT.charcoal);
+  machine.add(at(box(0.26,0.02,0.20,M(0xd9dcde,{ r:0.6 })),0.44,0.80,0.76));
+  for (const [x,z] of [[0.33,0.68],[0.55,0.68],[0.33,0.84],[0.55,0.84]]) machine.add(at(box(0.02,0.79,0.02,tM),x,0.395,z));
+  machine.add(at(rbox(0.07,0.03,0.05,0.006,sp),0.50,0.825,0.72));
+  machine.add(at(box(0.05,0.006,0.03,sd),0.50,0.843,0.72));
+  machine.add(at(cyl(0.015,0.015,0.012,MAT.yellow,16),0.56,0.816,0.82));
+  hit('splice', 0.26, 0.10, 0.20, machine, 0.44, 0.84, 0.76);
+  // the new reel waiting to be spliced
+  const disc = cyl(0.089,0.089,0.010,new THREE.MeshStandardMaterial({ color:0x2f6fbf, roughness:0.45, transparent:true, opacity:0.9 }),40); newReel.add(disc);
+  newReel.add(cyl(0.022,0.022,0.0125,MAT.white,24));
+  const nl = new THREE.Mesh(new THREE.PlaneGeometry(0.045,0.045), new THREE.MeshBasicMaterial({ map:reelLabelTex('CC0603-105','1uF') })); nl.rotation.x=-Math.PI/2; at(nl,0,0.0066,0.04); newReel.add(nl); newReel.userData.label = nl;
+  at(newReel,0.40,0.816,0.78); machine.add(noRay(newReel));
+}
+const REEL_TEX = { ok13:reelLabelTex('CC0603-105','1uF'), bad13:reelLabelTex('CC0603-106','10uF',true) };
+/* Machine screen on an arm at the front left */
+const screenCanvas = document.createElement('canvas'); screenCanvas.width=1024; screenCanvas.height=700;
+const screenTex = new THREE.CanvasTexture(screenCanvas); screenTex.colorSpace=THREE.SRGBColorSpace; screenTex.anisotropy=8;
+{
+  const arm = new THREE.Group(); at(arm, -0.40, UY1-0.02, 0.18); machine.add(arm);
+  arm.add(at(box(0.04,0.04,0.04,MAT.charcoal),0,0,0));
+  arm.add(at(box(0.03,0.03,0.24,MAT.charcoal),0,-0.02,0.12));
+  const mon = new THREE.Group(); at(mon,0,-0.02,0.26); mon.rotation.x = -0.25; arm.add(mon);
+  mon.add(at(rbox(0.40,0.28,0.03,0.01,MAT.charcoal),0,0,0));
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.38,0.26), new THREE.MeshBasicMaterial({ map:screenTex, toneMapped:false })); at(scr,0,0,0.016); mon.add(noRay(scr));
+  hit('program', 0.40, 0.28, 0.04, mon, 0, 0, 0);
+}
+
+/* The board: pads, fiducials, silkscreen; paste deposits appear after the print */
+const PADS = [];
+{
+  const qfp = (cx,cy,n,pitch,pw,pl,off)=>{ for (let i=0;i<n;i++){ const t=(i-(n-1)/2)*pitch; PADS.push({x:cx+t,y:cy-off,w:pw,h:pl,f:1},{x:cx+t,y:cy+off,w:pw,h:pl,f:1},{x:cx-off,y:cy+t,w:pl,h:pw,f:1},{x:cx+off,y:cy+t,w:pl,h:pw,f:1}); } };
+  qfp(-15,5,25,0.5,0.28,1.6,8.0); qfp(62,42,16,0.65,0.38,1.6,6.6);
+  for (let i=0;i<12;i++) for (let j=0;j<12;j++) PADS.push({x:52+i-5.5,y:-38+j-5.5,w:0.48,h:0.48,c:1});
+  const r=rng(11);
+  for (let i=0;i<7;i++) for (let j=0;j<9;j++){ const x=-108+i*7.5, y=-80+j*9 + (r()-0.5); PADS.push({x:x-0.8,y,w:0.9,h:0.95},{x:x+0.8,y,w:0.9,h:0.95}); }
+  for (let i=0;i<6;i++) for (let j=0;j<3;j++){ const x=-10+i*9, y=-62+j*7; PADS.push({x:x-1.1,y,w:1.2,h:1.3},{x:x+1.1,y,w:1.2,h:1.3}); }
+  for (const [cx,cy] of [[-70,58],[20,-30]]) for (let i=0;i<8;i++){ const t=(i-3.5)*1.27; PADS.push({x:cx+t,y:cy-2.7,w:0.6,h:1.5},{x:cx+t,y:cy+2.7,w:0.6,h:1.5}); }
+  for (let i=0;i<30;i++) PADS.push({x:-60+i*2.54*1.4,y:88,w:1.2,h:2.4});
+  for (let i=0;i<10;i++) for (let j=0;j<2;j++) PADS.push({x:95+j*8,y:-80+i*8,w:2.6,h:3.0});
+}
+
+/* Components: one list for the 3D board and the loupe. g = placement group, in the order the head places them */
+const COMPS = [];
+{
+  const r = rng(11);
+  for (let i=0;i<7;i++) for (let j=0;j<9;j++){ const x=-108+i*7.5, y=-80+j*9 + (r()-0.5); COMPS.push({ g:1, t:'chip', k:BOM[i].kind, x, y, L:1.6, W:0.8, col:i, j, mark:BOM[i].mark }); }
+  for (let i=0;i<6;i++) for (let j=0;j<3;j++) COMPS.push({ g:2, t:'chip', k:j===1?'C':'R', x:-10+i*9, y:-62+j*7, L:2.0, W:1.25, row:j, i, mark:j===0?'471':'332' });
+  COMPS.push({ g:2, t:'soic', x:-70, y:58 }, { g:2, t:'soic', x:20, y:-30 });
+  COMPS.push({ g:3, t:'qfp', x:-15, y:5, n:25, p:0.5, off:8.0, name:'U1' });
+  COMPS.push({ g:4, t:'qfp', x:62, y:42, n:16, p:0.65, off:6.6, name:'U2' }, { g:4, t:'bga', x:52, y:-38 });
+  COMPS.push({ g:5, t:'conn', x:-8.5, y:88 });
+  for (let i=0;i<10;i++) COMPS.push({ g:5, t:'ind', x:99, y:-80+i*8 });
+}
+const GROUP_AT = { 1:[-85,-44], 2:[-25,-40], 3:[-15,5], 4:[57,0], 5:[40,30] };
+const MISSING = new Set(['2,4','3,5','5,2','0,7','1,1','6,6','4,3']);
+function chipBody(g, px, py, L, W, rot, k, side, mark, s){
+  g.save(); g.translate(px,py); g.rotate(-rot);
+  if (side){ const h = W*0.55; g.fillStyle='rgba(0,0,0,0.35)'; g.fillRect(-L/2+h*0.3, -h/2+h*0.5, L, h);
+    g.fillStyle = k==='R' ? '#e3e1d8' : '#a98458'; g.fillRect(-L/2*0.7, -h/2, L*0.7, h); g.fillStyle='#c9cdd0'; g.fillRect(-L/2, -h/2, L*0.15, h); g.fillRect(L/2-L*0.15, -h/2, L*0.15, h); g.restore(); return; }
+  g.fillStyle='rgba(0,0,0,0.28)'; g.fillRect(-L/2+W*0.08, -W/2+W*0.12, L, W);
+  g.fillStyle = k==='R' ? '#1b1c1e' : k==='C' ? '#b48a5c' : '#55585b'; g.fillRect(-L/2, -W/2, L, W);
+  if (k==='C'){ g.fillStyle='rgba(255,240,215,0.18)'; g.fillRect(-L/2, -W/2, L, W*0.35); }
+  g.fillStyle='#c9cdd0'; g.fillRect(-L/2, -W/2, L*0.2, W); g.fillRect(L/2-L*0.2, -W/2, L*0.2, W);
+  if (k==='R' && mark && s >= 18){ g.fillStyle='#eef0ea'; g.font=`600 ${Math.max(6, W*0.52)}px ${MONO}`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(mark, 0, W*0.04); }
+  g.restore();
+}
+function drawComps(g, M, s, type, upto, box=null){
+  if (!upto) return;
+  const sh = type==='offset' ? [0.55,-0.35] : [0,0];
+  for (const c of COMPS){
+    if (c.g > upto) continue;
+    if (box && (Math.abs(c.x-box.cx) > box.h+9 || Math.abs(c.y-box.cy) > box.h+9)) continue;
+    let x = c.x + sh[0], y = c.y + sh[1], rot = 0, side = false, mark = c.mark;
+    if (c.t==='chip'){
+      if (c.g===1 && type==='missing' && MISSING.has(c.col+','+c.j)) continue;
+      if (c.g===2 && type==='missing' && c.i%3===1 && c.row===2) continue;
+      if (type==='rev' && c.g===2 && c.row===1) continue;
+      const hsh = Math.abs((c.x*73.1 + c.y*37.7)|0) & 0xff;
+      if (type==='shift' && ((c.g===1 && (c.col+c.j)%2===0) || (c.g===2 && hsh%3===0))){ x += 0.42; y -= 0.18; rot = 0.28; }
+      if (type==='billboard' && c.g===1 && c.col===3){ if (c.j%3===0) continue; side = true; rot = c.j%2 ? 0.12 : -0.08; }
+      if (type==='wrongR' && c.g===1){ if (c.col===0) mark='102'; if (c.col===2) mark='103'; }
+      const [px,py] = M(x,y); chipBody(g, px, py, c.L*s, c.W*s, rot, c.k, side, mark, s);
+      continue;
+    }
+    const [px,py] = M(x,y);
+    if (c.t==='soic'){ g.fillStyle='#c9cdd0'; for (let i=0;i<8;i++){ const t=(i-3.5)*1.27*s; g.fillRect(px+t-0.22*s, py-3.1*s, 0.44*s, 1.3*s); g.fillRect(px+t-0.22*s, py+1.8*s, 0.44*s, 1.3*s); }
+      g.fillStyle='rgba(0,0,0,0.3)'; g.fillRect(px-5*s+0.2*s, py-1.95*s+0.3*s, 10*s, 3.9*s); g.fillStyle='#202224'; g.fillRect(px-5*s, py-1.95*s, 10*s, 3.9*s);
+      g.fillStyle='#3a3d40'; g.beginPath(); g.arc(px-4.2*s, py+1.2*s, 0.35*s, 0, 7); g.fill(); if (s>=10){ g.fillStyle='#d8dad6'; g.font=`600 ${0.9*s}px ${MONO}`; g.textAlign='center'; g.textBaseline='middle'; g.fillText('74HC595', px, py); g.textAlign='left'; } }
+    else if (c.t==='qfp'){ const h = c.off-1.3, n=c.n; g.fillStyle='#c9cdd0';
+      for (let i=0;i<n;i++){ const t=(i-(n-1)/2)*c.p*s, lw=c.p*0.45*s, ll=(c.off+0.7-h)*s; g.fillRect(px+t-lw/2, py-h*s-ll, lw, ll); g.fillRect(px+t-lw/2, py+h*s, lw, ll); g.fillRect(px-h*s-ll, py+t-lw/2, ll, lw); g.fillRect(px+h*s, py+t-lw/2, ll, lw); }
+      g.fillStyle='rgba(0,0,0,0.3)'; g.fillRect(px-h*s+0.3*s, py-h*s+0.4*s, 2*h*s, 2*h*s); g.fillStyle='#1d1f21'; g.fillRect(px-h*s, py-h*s, 2*h*s, 2*h*s);
+      g.fillStyle='#2e3134'; g.beginPath(); g.arc(px-h*s+1.2*s, py+h*s-1.2*s, 0.5*s, 0, 7); g.fill();
+      if (s>=6){ g.fillStyle='#d8dad6'; g.font=`600 ${1.3*s}px ${MONO}`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(c.name==='U1'?'MCU-100':'PHY-64', px, py); g.textAlign='left'; } }
+    else if (c.t==='bga'){ g.fillStyle='rgba(0,0,0,0.3)'; g.fillRect(px-6.5*s+0.4*s, py-6.5*s+0.4*s, 13*s, 13*s); g.fillStyle='#2d4a3a'; g.fillRect(px-6.5*s, py-6.5*s, 13*s, 13*s); g.fillStyle='#17191b'; g.fillRect(px-4.6*s, py-4.6*s, 9.2*s, 9.2*s);
+      if (s>=6){ g.fillStyle='#c9cbc6'; g.font=`600 ${1.1*s}px ${MONO}`; g.textAlign='center'; g.textBaseline='middle'; g.fillText('FPGA', px, py); g.textAlign='left'; } }
+    else if (c.t==='conn'){ g.fillStyle='rgba(0,0,0,0.3)'; g.fillRect(px-53.5*s+0.3*s, py-3*s+0.4*s, 107*s, 6*s); g.fillStyle='#151719'; g.fillRect(px-53.5*s, py-3*s, 107*s, 6*s);
+      g.fillStyle='#c8a84a'; for (let i=0;i<30;i++){ const xx = M(-60+i*2.54*1.4 + sh[0], 0)[0]; g.fillRect(xx-0.3*s, py-1.2*s, 0.6*s, 2.4*s); } }
+    else if (c.t==='ind'){ g.fillStyle='rgba(0,0,0,0.3)'; g.fillRect(px-5.3*s+0.3*s, py-2.5*s+0.4*s, 10.6*s, 5*s); g.fillStyle='#6b6f72'; g.fillRect(px-5.3*s, py-2.5*s, 10.6*s, 5*s);
+      g.fillStyle='#585c5f'; g.fillRect(px-3.6*s, py-2.5*s, 7.2*s, 5*s); if (s>=6){ g.fillStyle='#e2e4e0'; g.font=`600 ${1.6*s}px ${MONO}`; g.textAlign='center'; g.textBaseline='middle'; g.fillText('4R7', px, py); g.textAlign='left'; } }
+  }
+  if (type==='missing' && upto>=1 && (!box || (Math.abs(-89.3-box.cx) < box.h+3 && Math.abs(-39.6-box.cy) < box.h+3))){ const [px,py]=M(-89.3,-39.6); chipBody(g, px, py, 1.6*s, 0.8*s, 0.75, 'C', false, null, s); }
+}
+
+const FID_MM = [ [-115,-90], [115,90], [-115,90] ];
+const PCB_PX = 1600, PCB_PY = 1280, PXMM = PCB_PX/250;
+const toPx = (x,y)=>[ (x+125)*PXMM, (100-y)*PXMM ];
+const pcbTex = canvasTex(PCB_PX,PCB_PY,(g,W,H)=>{
+  g.fillStyle='#1e5a37'; g.fillRect(0,0,W,H);
+  const r=rng(5); for (let i=0;i<9000;i++){ g.fillStyle=`rgba(${20+r()*30|0},${70+r()*40|0},${40+r()*30|0},0.18)`; g.fillRect(r()*W,r()*H,2,2); }
+  g.strokeStyle='rgba(40,110,70,0.55)'; g.lineWidth=2.2; for (let i=0;i<140;i++){ g.beginPath(); let x=r()*W, y=r()*H; g.moveTo(x,y); for (let k=0;k<4;k++){ if (r()<0.5) x+=(r()-0.5)*260; else y+=(r()-0.5)*200; g.lineTo(x,y); } g.stroke(); }
+  g.strokeStyle='#f0f2ee'; g.lineWidth=2; g.font=`600 34px ${MONO}`; g.fillStyle='#f0f2ee';
+  const sq=(cx,cy,s)=>{ const [px,py]=toPx(cx,cy); g.strokeRect(px-s*PXMM/2,py-s*PXMM/2,s*PXMM,s*PXMM); };
+  sq(-15,5,14); sq(62,42,10); sq(52,-38,13.5);
+  g.fillText('U1',...toPx(-24,15)); g.fillText('U2',...toPx(56,52)); g.fillText('U3',...toPx(44,-24)); g.fillText('TRAINING BOARD  REV B',...toPx(-110,-94));
+  for (const p of PADS){ const [px,py]=toPx(p.x,p.y); g.fillStyle='#d9c27a'; if (p.c){ g.beginPath(); g.arc(px,py,p.w*PXMM/2,0,7); g.fill(); } else g.fillRect(px-p.w*PXMM/2, py-p.h*PXMM/2, p.w*PXMM, p.h*PXMM); }
+  for (const [x,y] of FID_MM){ const [px,py]=toPx(x,y); g.fillStyle='#123d25'; g.beginPath(); g.arc(px,py,1.6*PXMM,0,7); g.fill(); g.fillStyle='#e8d38c'; g.beginPath(); g.arc(px,py,0.55*PXMM,0,7); g.fill(); }
+  for (const [x,y] of [[-120,-95],[120,-95],[-120,95],[120,95]]){ const [px,py]=toPx(x,y); g.fillStyle='#0d0f0e'; g.beginPath(); g.arc(px,py,1.6*PXMM,0,7); g.fill(); g.strokeStyle='#d9c27a'; g.lineWidth=5; g.stroke(); }
+});
+/* Paste deposits: one drawing for the 3D board and for the loupe, so both always show the same defect */
+function deposit(g, px, py, w, h, col, round, s, r){
+  g.fillStyle = col;
+  if (round){ g.beginPath(); g.arc(px, py, w/2, 0, 7); g.fill(); }
+  else { const rr = Math.min(w,h)*0.18; roundRect(g, px-w/2, py-h/2, w, h, rr); g.fill(); }
+  if (s >= 14){ const n = Math.min(60, w*h/30|0); for (let k=0;k<n;k++){ const v=150+r()*90|0; g.fillStyle=`rgba(${v},${v+5},${v+10},0.6)`; g.fillRect(px-w/2+r()*w, py-h/2+r()*h, Math.max(1,s*0.03), Math.max(1,s*0.03)); } }
+}
+// M maps board millimeters to canvas pixels, s is pixels per millimeter
+function drawPaste(g, M, s, type, box=null){
+  const r = rng(4321 + type.length*131);
+  const fine = [];
+  for (const p of PADS){
+    if (box && (Math.abs(p.x-box.cx) > box.h+3 || Math.abs(p.y-box.cy) > box.h+3)) continue;
+    let x=p.x, y=p.y, w=p.w*0.9, h=p.h*0.9, col='#a3a9ad';
+    const hsh = Math.abs((p.x*73.1 + p.y*37.7)|0) & 0xff;
+    if (type==='dry'){ if (hsh%4===1) continue; const [cx,cy]=M(x,y); const n=4+(r()*5|0); g.fillStyle='#868880';
+      for (let k=0;k<n;k++){ const bw=w*s*(0.25+r()*0.35), bh=h*s*(0.15+r()*0.3); g.beginPath(); g.ellipse(cx-w*s/2+bw/2+r()*(w*s-bw), cy-h*s/2+bh/2+r()*(h*s-bh), bw/2, bh/2, 0, 0, 7); g.fill(); } continue; }
+    if (type==='offpad'){ if (hsh%3===0) continue; if (p.f) x += 0.25; else y += 0.9; }
+    if (type==='rotated'){ const c=Math.cos(STEN_ROT), sn=Math.sin(STEN_ROT); const nx=x*c-y*sn, ny=x*sn+y*c; x=nx; y=ny; }
+    if (type==='offset'){ x += 0.35; y += 0.15; }
+    if (type==='slump'){ w*=1.28; h*=1.28; col='#9aa0a4'; }
+    if (type==='excess'){ w*=1.32; h*=1.32; }
+    if (type==='streak' && Math.abs(x-STREAK_X) < 1.0) continue;
+    if (type==='uneven'){ const t=(x+125)/250, k=lerp(1.0,0.45,t); w*=k; h*=k; const c=Math.round(lerp(208,118,t)); col=`rgb(${c},${c+4},${c+8})`; }
+    const [px,py] = M(x,y);
+    if (type==='scoop' && p.w*p.h > 1.5){ deposit(g, px, py, w*s, h*s, col, p.c, s, r); g.fillStyle='#d9c27a'; roundRect(g, px-w*s*0.3, py-h*s*0.32, w*s*0.6, h*s*0.64, w*s*0.2); g.fill(); continue; }
+    if (type==='scoop'){ w*=0.8; h*=0.8; }
+    deposit(g, px, py, w*s, h*s, col, p.c, s, r);
+    if (type==='slump' && hsh%3===0){ g.fillStyle='#b4b9bc'; for (let k=0;k<3;k++){ const a=r()*7, d=(0.5+r()*0.6)*Math.max(p.w,p.h); g.beginPath(); g.arc(px+Math.cos(a)*d*s, py+Math.sin(a)*d*s, Math.max(1,0.07*s), 0, 7); g.fill(); } }
+    if (p.f) fine.push({ x, y, p });
+  }
+  if (type==='smear'){ g.fillStyle='rgba(165,170,174,0.95)';
+    for (const f of fine){ const hsh = Math.abs((f.p.x*91.3 + f.p.y*17.9)|0) % 7; if (hsh) continue; const along = f.p.w < f.p.h ? [0.5,0] : [0,0.5];
+      const [a1,b1] = M(f.x, f.y), [a2,b2] = M(f.x+along[0], f.y+along[1]); const t = 0.35*s;
+      if (along[0]) g.fillRect(Math.min(a1,a2), b1 - t/2, Math.abs(a2-a1), t); else g.fillRect(a1 - t/2, Math.min(b1,b2), t, Math.abs(b2-b1)); }
+    g.fillStyle='rgba(160,165,170,0.42)'; for (let k=0;k<(box?6:26);k++){ const f = fine[(r()*fine.length)|0]; if (!f) break; const [a,b]=M(f.x+(r()-0.5)*2, f.y+(r()-0.5)*2); g.beginPath(); g.ellipse(a,b,(0.8+r())*s,(0.25+r()*0.2)*s,r()*3,0,7); g.fill(); } }
+  if (type==='excess'){ g.fillStyle='rgba(160,165,170,0.16)'; const [a,b]=M(-125,100), [c,d]=M(125,-100); g.fillRect(a,b,c-a,d-b); }
+  if (type==='streak'){ g.fillStyle='rgba(170,175,178,0.9)'; const [a,b]=M(STREAK_X+0.15,100), [c,d]=M(STREAK_X+0.45,-100); g.fillRect(a,b,Math.max(1,c-a),d-b); }
+}
+const pasteCanvas = document.createElement('canvas'); pasteCanvas.width=PCB_PX; pasteCanvas.height=PCB_PY;
+const pasteTex = new THREE.CanvasTexture(pasteCanvas); pasteTex.colorSpace=THREE.SRGBColorSpace; pasteTex.anisotropy=8;
+let pasteType = null, placedN = -1;
+function renderBoardPaste(type, upto=0){ if (pasteType===type && placedN===upto) return; pasteType=type; placedN=upto; const g=pasteCanvas.getContext('2d'); g.clearRect(0,0,PCB_PX,PCB_PY); drawPaste(g, toPx, PXMM, 'good'); drawComps(g, toPx, PXMM, type, upto); pasteTex.needsUpdate=true; }
+renderBoardPaste('good', 0);
+// the bare board as seen through the loupe: mask, copper pads, fiducials and the outline of the parts
+function drawBoardRegion(g, X, Y, size, cx, cy, span, type, upto=5){
+  const s = size/span, M = (mx,my)=>[ X + (mx-(cx-span/2))*s, Y + ((cy+span/2)-my)*s ];
+  g.save(); g.beginPath(); g.rect(X,Y,size,size); g.clip();
+  g.fillStyle='#1e5a37'; g.fillRect(X,Y,size,size);
+  const r=rng(((cx*13+cy*7)|0)+99); for (let i=0;i<600;i++){ g.fillStyle=`rgba(${20+r()*30|0},${80+r()*40|0},${45+r()*30|0},0.3)`; g.fillRect(X+r()*size, Y+r()*size, 2, 2); }
+  g.strokeStyle='rgba(240,242,238,0.85)'; g.lineWidth=Math.max(1,0.15*s);
+  for (const [qx,qy,qs] of [[-15,5,14],[62,42,10],[52,-38,13.5]]){ const [a,b]=M(qx-qs/2,qy+qs/2); g.strokeRect(a,b,qs*s,qs*s); }
+  g.fillStyle='#d9c27a';
+  for (const p of PADS){ if (Math.abs(p.x-cx) > span/2+3 || Math.abs(p.y-cy) > span/2+3) continue; const [px,py]=M(p.x,p.y); if (p.c){ g.beginPath(); g.arc(px,py,p.w*s/2,0,7); g.fill(); } else g.fillRect(px-p.w*s/2, py-p.h*s/2, p.w*s, p.h*s); }
+  for (const [x,y] of FID_MM){ const [px,py]=M(x,y); g.fillStyle='#123d25'; g.beginPath(); g.arc(px,py,1.6*s,0,7); g.fill(); g.fillStyle='#e8d38c'; g.beginPath(); g.arc(px,py,0.55*s,0,7); g.fill(); }
+  if (type){ drawPaste(g, M, s, 'good', { cx, cy, h:span/2 }); drawComps(g, M, s, type, upto, { cx, cy, h:span/2 }); }
+  g.restore();
+}
+const board = new THREE.Group(); machine.add(board);
+{
+  const edge = M(0x1a4a2e,{ r:0.6 }), bottom = M(0x1b4d30,{ r:0.7 });
+  const top = new THREE.MeshStandardMaterial({ map:pcbTex, roughness:0.38, metalness:0.05 });
+  const b = new THREE.Mesh(new THREE.BoxGeometry(BW,PCB_T,BD), [edge,edge,top,bottom,edge,edge]); b.position.y=PCB_T/2; board.add(b);
+  const pm = new THREE.MeshStandardMaterial({ map:pasteTex, transparent:true, roughness:0.75, metalness:0.35, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2 });
+  const pl = new THREE.Mesh(new THREE.PlaneGeometry(BW,BD), pm); pl.rotation.x=-Math.PI/2; pl.position.y=PCB_T+0.0002; board.add(pl); board.userData.paste=pl;
+  noRay(board);
+}
+// the board can be touched to look at it through the loupe
+const boardHit = box(BW, 0.01, BD, new THREE.MeshBasicMaterial({ visible:false })); boardHit.position.y = PCB_T; boardHit.userData = { kind:'board' }; board.add(boardHit); pickables.push(boardHit);
+
+/* Loupe: a magnifier that shows the real board under it, about seven times larger */
+const LOUPE_SPAN = 16, LOUPE_PX = 512;
+const loupeCanvas = document.createElement('canvas'); loupeCanvas.width = loupeCanvas.height = LOUPE_PX;
+const loupeTex = new THREE.CanvasTexture(loupeCanvas); loupeTex.colorSpace = THREE.SRGBColorSpace;
+const loupe = new THREE.Group(); machine.add(loupe);
+const LOUPE_HOME = V3(0.72, CONV_Y+0.10, 0.12);
+{
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 48), new THREE.MeshBasicMaterial({ map:loupeTex, toneMapped:false })); lens.rotation.x = -Math.PI/2; loupe.add(lens);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.044,0.004,10,48), MAT.charcoal); rim.rotation.x = Math.PI/2; loupe.add(rim);
+  const hd = cyl(0.007,0.007,0.11,MAT.black,14); hd.rotation.z = Math.PI/2; at(hd, 0.044+0.055, 0, 0); loupe.add(hd);
+  const lh = box(0.21, 0.025, 0.10, new THREE.MeshBasicMaterial({ visible:false })); lh.position.x = 0.05; lh.userData = { kind:'loupe' }; loupe.add(lh); pickables.push(lh);
+  machine.add(noRay(at(cyl(0.008,0.008,CONV_Y+0.085,MAT.charcoal,12), LOUPE_HOME.x+0.10, (CONV_Y+0.085)/2, LOUPE_HOME.z)));
+  machine.add(noRay(at(cyl(0.06,0.07,0.015,MAT.charcoal,20), LOUPE_HOME.x+0.10, 0.0075, LOUPE_HOME.z)));
+  noRay(rim); noRay(hd); lens.raycast=()=>{};
+}
+const LOUPE = { cx:-89.25, cy:-39.5, on:false, holder:null, dist:0 };
+function drawLoupeIdle(){ const g=loupeCanvas.getContext('2d'); const gr=g.createRadialGradient(200,180,20,256,256,256); gr.addColorStop(0,'#5d7280'); gr.addColorStop(1,'#1f2a31'); g.fillStyle=gr; g.fillRect(0,0,LOUPE_PX,LOUPE_PX);
+  g.fillStyle='#e7ecef'; g.font=`700 64px ${state.lang==='zh'?CJK:DISPLAY}`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(L(UI.loupe), 256, 256); g.textAlign='left'; loupeTex.needsUpdate=true; }
+function drawLoupe(){
+  const g=loupeCanvas.getContext('2d');
+  drawBoardRegion(g, 0, 0, LOUPE_PX, LOUPE.cx, LOUPE.cy, LOUPE_SPAN, pasteType || 'good', MS.placed);
+  const v=g.createRadialGradient(256,256,180,256,256,262); v.addColorStop(0,'rgba(0,0,0,0)'); v.addColorStop(1,'rgba(0,0,0,0.55)'); g.fillStyle=v; g.fillRect(0,0,LOUPE_PX,LOUPE_PX);
+  g.strokeStyle='rgba(255,255,255,0.35)'; g.lineWidth=2; g.beginPath(); g.moveTo(246,256); g.lineTo(266,256); g.moveTo(256,246); g.lineTo(256,266); g.stroke();
+  loupeTex.needsUpdate=true; drawZoomCopies();
+}
+function loupeOnBoard(mx, my){
+  LOUPE.cx = Math.max(-125+LOUPE_SPAN/2, Math.min(125-LOUPE_SPAN/2, mx)); LOUPE.cy = Math.max(-100+LOUPE_SPAN/2, Math.min(100-LOUPE_SPAN/2, my)); LOUPE.on = true;
+  if (!LOUPE.holder) loupe.position.set(board.position.x + LOUPE.cx/1000, board.position.y + PCB_T + 0.035, board.position.z - LOUPE.cy/1000);
+  drawLoupe();
+}
+function loupeHome(){ LOUPE.on=false; LOUPE.holder=null; loupe.position.copy(LOUPE_HOME); drawLoupeIdle(); drawZoomCopies(); }
+// where to look first for each defect
+const DEF_REGION = { good:[-89.25,-39.5], missing:[-89.25,-39.5], shift:[-89.25,-39.5], billboard:[-89.25,-39.5], wrongR:[-96.75,-39.5], wrongC:[-89.25,-39.5], offset:[-89.25,-39.5], rev:[-14,-58.5] };
+function boardOutReady(){ return MS.boardOn && MS.placed > 0 && MS.boardX > 0.5 && !anim; }
+
+
+
+
+/* ---------- Number badges, as in the deck ---------- */
+const badges = {};
+function digitTex(n){ return canvasTex(128,128,(g)=>{ g.fillStyle='#78BE20'; g.beginPath(); g.arc(64,64,58,0,7); g.fill(); g.strokeStyle='#0d1a02'; g.lineWidth=6; g.stroke(); g.fillStyle='#0d1a02'; g.font=`700 78px ${DISPLAY}`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(String(n),64,70); }); }
+function makeBadge(id, parent, x,y,z){
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:digitTex(PART[id].n), depthTest:false, transparent:true }));
+  sp.scale.setScalar(0.045); sp.renderOrder = 30; at(sp,x,y,z); parent.add(sp); badges[id]=sp; sp.userData = { kind:'part', id, badge:true }; pickables.push(sp); return sp;
+}
+makeBadge('feeder', machine, slotX(9), FY+0.04, 0.50);
+makeBadge('splice', machine, 0.44, 0.92, 0.76);
+makeBadge('panacim', machine, -0.66, 1.36, 0.74);
+makeBadge('nozzle', carriage, -0.10, HEAD_Y-0.12, 0.06);
+makeBadge('camera', machine, CAMC.x-0.06, FY+0.03, CAMC.z+0.03);
+makeBadge('program', carriage, 0.14, HEAD_Y-0.10, 0.03);
+
+/* ---------- Pick statistics per nozzle and per slot ---------- */
+const RATE_OK = [99.96,99.95,99.97,99.94,99.95,99.95,99.96,99.93];
+function rates(){ const F = MS.fault; return RATE_OK.map((v,i)=> F==='nozzle.dirty' && i===4 ? 96.8 : F==='camera.dirty' ? v-1.9-(i%3)*0.2 : F==='nozzle.worn' && i===4 ? 99.6 : v); }
+function lifeOf(i){ return MS.fault==='nozzle.worn' && i===4 ? 118 : [42,61,38,55,73,47,66,52][i]; }
+
+/* ---------- Machine state and how it is drawn ---------- */
+const HEAD_PARK = { x:0, z:-0.36 };
+const BOARD_OUT = 0.80;
+const HOME = () => ({ boardX:0, boardY:0, boardOn:true, placed:0, clamp:1, stop:1, gx:HEAD_PARK.x, gz:HEAD_PARK.z, nz:0, nzD:0.036, flash:0, dump:0, scan:null, scanStep:0, spliced:false, run:false, fault:null, type:'good', fid:0, log:[], alarm:false });
+let MS = HOME();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _up = new THREE.Vector3(0,1,0);
+function setBeam(a, b){ if (!a){ beam.visible=false; return; } _a.copy(a); _b.copy(b); const d=_b.clone().sub(_a), L=d.length(); beam.position.copy(_a).addScaledVector(d,0.5); beam.scale.set(1,L,1); beam.quaternion.setFromUnitVectors(_up, d.normalize()); beam.visible=true; }
+// what each scan points at, in machine coordinates
+const SCAN_TGT = [ V3(slotX(13), FY-0.13, 0.57), V3(slotX(13), FY-0.065, 0.547), V3(slotX(13)+0.007, 0.60, 0.74), V3(0.40, 0.823, 0.82) ];
+function applyMachine(now){
+  const F = MS.fault;
+  board.visible = MS.boardOn;
+  board.position.set(MS.boardX, CONV_Y + MS.boardY, BOARD_Z);
+  for (const b of clampBars) b.position.z = BOARD_Z + b.userData.s*(BD/2 + 0.004 - 0.005*MS.clamp);
+  stopper.position.y = CONV_Y - 0.01 + 0.018*MS.stop;
+  pins.position.y = CONV_Y - 0.03 - 0.012*(1-MS.clamp);
+  gantry.position.z = MS.gz; carriage.position.x = MS.gx;
+  for (const n of NOZ) n.position.y = -MS.nz*MS.nzD;
+  camRing.emissiveIntensity = 0.3 + 3.0*MS.flash;
+  camSmudge.visible = F==='camera.dirty';
+  nozDirt.visible = F==='nozzle.dirty'; nozChip.visible = F==='nozzle.worn';
+  coverLoop.visible = F==='feeder.cover';
+  FEED_TAGS[13].material.map = F==='feeder.cal' ? CALTAG.bad : CALTAG.ok;
+  spliceClip.visible = MS.spliced || F==='splice.pitch' || F==='splice.wrong';
+  spliceClip.position.x = slotX(13) + (F==='splice.pitch' ? 0.004 : 0);
+  FEED[13].label.material.map = F==='splice.wrong' || F==='panacim.override' ? REEL_TEX.bad13 : REEL_TEX.ok13;
+  if (dumpParts.children.length !== Math.min(MS.dump,60)) setDump(MS.dump);
+  if (MS.scan!=null){ const t = SCAN_TGT[MS.scan]; scanner.position.set(t.x+0.02, t.y+0.07, t.z+0.13); scanner.lookAt(t.x, t.y, t.z); scanner.rotateY(Math.PI);
+    machine.updateMatrixWorld(); const nose = V3(0,0,-0.052); scanner.localToWorld(nose); machine.worldToLocal(nose); setBeam(nose, t); }
+  else { scanner.position.copy(SCAN_HOME); scanner.rotation.set(0,0,0); setBeam(null); }
+  const red = MS.alarm;
+  stackMats.green.emissiveIntensity = MS.run && !red ? 1.6 : 0.05; stackMats.amber.emissiveIntensity = !MS.run && !red ? 1.1 : 0.05; stackMats.red.emissiveIntensity = red ? 1.6 : 0.05;
+  if (LOUPE.holder) moveLoupe(LOUPE.holder);
+}
+
+/* ---------- Animation: a list of timed steps, played one after another ---------- */
+let anim = null; const SPEED = { v:1 };
+function play(steps, done){ anim = { steps, i:0, t0:performance.now(), started:false, done }; MS.run = true; syncUI(); }
+function stopAnim(){ anim = null; MS.run = false; }
+function tickAnim(now){
+  if (!anim) return;
+  for (let guard=0; guard<60 && anim; guard++){
+    const s = anim.steps[anim.i];
+    if (!s){ const d=anim.done; anim=null; MS.run=false; if (d) d(); syncUI(); return; }
+    if (!anim.started){ anim.started=true; anim.t0=now; s.start?.(); if (s.cap) say(L(CAP[s.cap])); }
+    const k = s.d>0 ? Math.min(1,(now-anim.t0)/(s.d*1000/SPEED.v)) : 1;
+    s.f?.(s.lin ? k : ease(k));
+    if (k<1) return;
+    s.end?.(); anim.i++; anim.started=false; anim.t0=now;
+  }
+}
+const W = (d, f, o={}) => ({ d, f, ...o });
+const val = (key,to,d,o={}) => { let a; return W(d, k=>{ MS[key]=lerp(a,to,k); }, { start:()=>{ a=MS[key]; }, ...o }); };
+const headTo = (x,z,d,o={}) => { let a; return W(d, k=>{ MS.gx=lerp(a.x,x,k); MS.gz=lerp(a.z,z,k); }, { start:()=>{ a={ x:MS.gx, z:MS.gz }; }, ...o }); };
+const dip = (depth, d=0.35, o={}) => W(d, k=>{ MS.nz = Math.sin(k*Math.PI); }, { lin:true, start:()=>{ MS.nzD=depth; }, end:()=>{ MS.nz=0; }, ...o });
+function log(t){ MS.log.push(t); if (MS.log.length>4) MS.log.shift(); }
+// the part thrown away: from the nozzle over the camera into the dump box
+function throwPart(){ let p0; return W(0.45, k=>{ flyer.visible = k<1; flyer.position.set(lerp(p0.x,0.24,k), lerp(p0.y,FY-0.02,k)+Math.sin(k*Math.PI)*0.03, lerp(p0.z,0.035,k)); flyer.rotation.y = k*6; },
+  { lin:true, start:()=>{ p0 = V3(MS.gx, FY+0.02, MS.gz); say(L(CAP.dump),'err'); }, end:()=>{ flyer.visible=false; MS.dump += MS.fault==='camera.dirty' ? 9 : 4; drawScreen(); } }); }
+const GROUP_SLOT = { 1:13, 2:17, 3:20, 4:9, 5:19 };
+function placeGroup(n, cap){
+  const [mx,my] = GROUP_AT[n], tx = mx/1000, tz = BOARD_Z - my/1000, F = MS.fault;
+  const waste = F==='camera.dirty' || F==='nozzle.dirty' || (F==='feeder.cover' && n===2);
+  return [
+    headTo(slotX(GROUP_SLOT[n]), PICK_Z, 0.45, { cap: cap ? 'pick' : undefined }),
+    dip(0.036, 0.3), dip(0.036, 0.25),
+    headTo(CAMC.x, CAMC.z, 0.35, { cap: cap ? 'look' : undefined }),
+    W(0.25, k=>{ MS.flash = Math.sin(k*Math.PI); }, { lin:true, end:()=>{ MS.flash=0; } }),
+    ...(waste ? [throwPart()] : []),
+    headTo(MS.boardX + tx, tz, 0.4, { cap: cap ? 'place' : undefined }),
+    dip(0.052, 0.3, { end:()=>{ MS.nz=0; MS.placed = n; renderBoardPaste(MS.type, n); drawScreen(); } }),
+  ];
+}
+function scenario(){ if (MS.fault) return faultOf(MS.fault).board; return 'good'; }
+function fullCycle(){
+  return [
+    W(0.01, ()=>{}, { start:()=>{ loupeHome(); MS.type = scenario(); MS.placed=0; renderBoardPaste(MS.type, 0); MS.boardX=-0.9; MS.boardY=0; MS.boardOn=true; MS.clamp=0; MS.stop=1; MS.alarm=false; drawScreen(); } }),
+    W(1.4, k=>{ MS.boardX=lerp(-0.9,0,k); }, { cap:'in' }),
+    val('clamp',1,0.4,{ cap:'clamp' }),
+    headTo(-0.115-0.105, BOARD_Z-0.09, 0.5, { cap:'fid' }), W(0.3, ()=>{}, { end:()=>{ MS.fid=1; drawScreen(); } }),
+    headTo(0.115-0.105, BOARD_Z+0.09, 0.5), W(0.3, ()=>{}, { end:()=>{ MS.fid=2; drawScreen(); } }),
+    ...placeGroup(1, true), ...placeGroup(2), ...placeGroup(3), ...placeGroup(4), ...placeGroup(5),
+    headTo(HEAD_PARK.x, HEAD_PARK.z, 0.5),
+    val('clamp',0,0.3), val('stop',0,0.25),
+    W(1.3, k=>{ MS.boardX = lerp(0, BOARD_OUT, k); }, { cap:'out' }),
+    W(0.01, ()=>{}, { start:()=>{ MS.stop=1; state.cycles++; log(`Board ${state.cycles} placed`); const rg = DEF_REGION[MS.type] || DEF_REGION.good; loupeOnBoard(rg[0], rg[1]); if (state.mode!=='assess') say(L(UI.inspect),'ok'); drawScreen(); drawPcim(); } }),
+  ];
+}
+function scanSeq(){ return [
+  W(0.01, ()=>{}, { start:()=>{ MS.scanStep=0; MS.spliced=false; drawPcim(); } }),
+  ...[0,1,2,3].map(i=>W(0.9, ()=>{}, { cap:'scan'+(i+1), start:()=>{ MS.scan=i; }, end:()=>{ MS.scanStep=i+1; drawPcim(); } })),
+  W(0.4, ()=>{}, { start:()=>{ MS.scan=null; } }),
+  W(1.0, ()=>{}, { cap:'joined', start:()=>{ MS.spliced=true; log('Splice slot 13: 4 of 4 scans OK'); drawPcim(); drawScreen(); } }) ]; }
+const DEMO = {
+  feeder: ()=>[ W(1.6, k=>{ MS.flash=0; }, { cap:'calj' }), headTo(slotX(13), PICK_Z, 0.6, { cap:'pick' }), dip(0.036,0.4), dip(0.036,0.4), headTo(HEAD_PARK.x,HEAD_PARK.z,0.6) ],
+  splice: ()=>scanSeq(),
+  panacim: ()=>scanSeq(),
+  nozzle: ()=>[ headTo(slotX(13), PICK_Z, 0.6, { cap:'pick' }), dip(0.036,0.4), headTo(CAMC.x, CAMC.z, 0.5, { cap:'look' }), W(0.4, k=>{ MS.flash=Math.sin(k*Math.PI); }, { lin:true }), headTo(MS.boardX-0.085, BOARD_Z+0.044, 0.5, { cap:'place' }), dip(0.052,0.4), headTo(-0.24, 0.035, 0.6, { cap:'clean' }), dip(0.02,0.5), headTo(HEAD_PARK.x,HEAD_PARK.z,0.6) ],
+  camera: ()=>[ headTo(slotX(17), PICK_Z, 0.6), dip(0.036,0.4), headTo(CAMC.x, CAMC.z, 0.5, { cap:'look' }), W(0.9, k=>{ MS.flash=Math.sin(k*Math.PI*2)**2; }, { lin:true }), headTo(HEAD_PARK.x,HEAD_PARK.z,0.6) ],
+  program: ()=>[ W(0.01,()=>{},{ start:()=>{ MS.fid=0; drawScreen(); } }), headTo(-0.115-0.105, BOARD_Z-0.09, 0.6, { cap:'fid' }), W(0.5,()=>{},{ end:()=>{ MS.fid=1; drawScreen(); } }), headTo(0.115-0.105, BOARD_Z+0.09, 0.6), W(0.5,()=>{},{ end:()=>{ MS.fid=2; drawScreen(); } }), headTo(HEAD_PARK.x,HEAD_PARK.z,0.6) ],
+};
+function resetMachine(keepFault=false){ const f = MS.fault; stopAnim(); MS = HOME(); if (keepFault) MS.fault = f; flyer.visible=false; loupeHome(); renderBoardPaste('good', 0); drawScreen(); drawPcim(); }
+function faultOf(key){ if (!key) return null; const [pid, fid] = key.split('.'); return (FAULTS[pid]||[]).find(f=>f.id===fid) || null; }
+function defectOf(key){ return faultOf(key)?.board || 'good'; }
+
+/* ---------- Highlights ---------- */
+const AMBER = new THREE.Color(0xf2b134);
+function applyHighlights(t){
+  const pulse = 0.35 + 0.25*Math.sin(t/220);
+  for (const [id, mats] of Object.entries(PART_MATS)){
+    const k = id===state.sel ? pulse : id===state.hover ? 0.28 : 0;
+    for (const m of mats){ if (!m.userData.e0){ m.userData.e0 = (m.emissive||new THREE.Color()).clone(); } if (!m.emissive) continue; if (k>0){ m.emissive.copy(AMBER); m.emissiveIntensity = k; } else { m.emissive.copy(m.userData.e0); m.emissiveIntensity = 1; } }
+  }
+  const showB = state.mode !== 'assess';
+  for (const [id,b] of Object.entries(badges)){ b.visible = showB; b.scale.setScalar(id===state.sel ? 0.06 + 0.008*Math.sin(t/180) : 0.045); }
+}
+
+/* ---------- Machine screen: production monitor, verification status, set-up data ---------- */
+function drawScreen(){
+  const g = screenCanvas.getContext('2d'), Wd=1024, Hd=700, F=MS.fault;
+  g.fillStyle='#0f1418'; g.fillRect(0,0,Wd,Hd);
+  g.fillStyle='#1d2730'; g.fillRect(0,0,Wd,60); g.fillStyle='#e7ecef'; g.font=`600 28px ${BODY}`; g.fillText('PLACEMENT  ·  Production monitor', 20, 40);
+  g.fillStyle = F==='program.rev' ? '#ff6b5e' : '#cfeeb0'; g.font=`600 24px ${MONO}`; g.fillText(`PROGRAM TRAINING ${F==='program.rev' ? 'REV A' : 'REV B'}`, 600, 40);
+  g.fillStyle = MS.run ? '#2fd06a' : '#ffb020'; g.beginPath(); g.arc(Wd-28,30,12,0,7); g.fill();
+  // pick rate per nozzle
+  const R = rates(); const X0=20, Y0=86, bw=52, gap=10, ch=260, vmin=95, vmax=100;
+  g.fillStyle='#9fb0bb'; g.font=`600 22px ${BODY}`; g.fillText('Pick rate per nozzle, %', X0, Y0+4);
+  const ym = v=>Y0+30+ch-(Math.max(vmin,v)-vmin)/(vmax-vmin)*ch;
+  g.strokeStyle='#2fd06a'; g.setLineDash([8,6]); g.lineWidth=2; g.beginPath(); g.moveTo(X0,ym(99.95)); g.lineTo(X0+8*(bw+gap),ym(99.95)); g.stroke(); g.setLineDash([]);
+  R.forEach((v,i)=>{ const x=X0+i*(bw+gap), bad=v<99.5; g.fillStyle = bad ? '#e04a3f' : '#3aa7d8'; g.fillRect(x, ym(v), bw, Y0+30+ch-ym(v));
+    g.fillStyle='#e7ecef'; g.font=`600 18px ${MONO}`; g.fillText('N'+(i+1), x+12, Y0+30+ch+24); g.fillStyle = bad ? '#ff8a80' : '#c3ccd2'; g.font=`600 16px ${MONO}`; g.fillText(v.toFixed(2), x+2, ym(v)-8);
+    const life=lifeOf(i); g.fillStyle = life>100 ? '#ff8a80' : '#7d8b95'; g.fillText(`${life}%`, x+8, Y0+30+ch+48); });
+  g.fillStyle='#7d8b95'; g.font=`500 16px ${BODY}`; g.fillText('Nozzle life used', X0, Y0+30+ch+72);
+  // dump box and recognition
+  const recog = F==='camera.dirty' ? 312 : F==='feeder.cover' ? 41 : F==='nozzle.dirty' ? 57 : 2;
+  g.fillStyle='#1a2128'; g.fillRect(X0, 470, 490, 150);
+  const rows1 = [['Parts to dump box', String(MS.dump + (F ? 0 : 0)), MS.dump>3], ['Recognition errors', String(recog), recog>10],
+    ['Part data 0603', F==='camera.tol' ? 'TOL 60% (03:10)' : 'TOL 30%', F==='camera.tol'], ['Fiducials', F==='program.fid' ? 'SKIP' : (MS.fid>=2 ? '2 OF 2 OK' : MS.fid ? '1 OF 2' : '—'), F==='program.fid']];
+  let y=505; for (const [k,v,bad] of rows1){ g.fillStyle='#9fb0bb'; g.font=`500 21px ${BODY}`; g.fillText(k, X0+14, y); g.fillStyle = bad ? '#ff6b5e' : '#cfeeb0'; g.font=`600 21px ${MONO}`; g.fillText(v, X0+240, y); y+=34; }
+  // verification status per slot
+  const RX=540; g.fillStyle='#1a2128'; g.fillRect(RX,76,464,400);
+  const off = F==='panacim.off';
+  g.fillStyle='#e7ecef'; g.font=`600 22px ${BODY}`; g.fillText('Material verification', RX+14, 108);
+  g.fillStyle = off ? '#ff6b5e' : '#2fd06a'; g.font=`700 22px ${MONO}`; g.fillText(off ? 'VERIFY OFF' : 'VERIFY ON', RX+300, 108);
+  g.fillStyle='#7d8b95'; g.font=`600 17px ${MONO}`; g.fillText('SLOT  PART          STATUS', RX+14, 140);
+  y = 170;
+  for (const b of BOM){ let st='OK', col='#cfeeb0';
+    if (off) { st='NOT VERIFIED'; col='#ffb020'; }
+    if (F==='panacim.override' && b.slot===13){ st='OVERRIDE op-line1'; col='#ff6b5e'; }
+    if (F==='feeder.cover' && b.slot===11){ st='PICK ERRORS'; col='#ff6b5e'; }
+    if (F==='feeder.cal' && b.slot===13){ st='OK · CAL 08/26'; col='#ffb020'; }
+    g.fillStyle='#e7ecef'; g.font=`600 18px ${MONO}`; g.fillText(String(b.slot).padStart(2,' '), RX+20, y); g.fillText(b.pn, RX+80, y); g.fillStyle=col; g.fillText(st, RX+262, y); y+=36; }
+  // event log
+  g.fillStyle='#1a2128'; g.fillRect(RX,488,464,132); g.fillStyle='#9fb0bb'; g.font=`600 19px ${BODY}`; g.fillText('Events', RX+14, 514);
+  const ev = [...MS.log]; if (F==='panacim.override') ev.push('09:42 Slot 13 MISMATCH → OVERRIDE'); if (F==='splice.wrong') ev.push('09:42 Splice slot 13 OK 4/4'); if (F==='splice.pitch') ev.push('09:42 Splice slot 13 · pick errors after splice'); if (F==='camera.tol') ev.push('03:10 Part data 0603 edited');
+  g.font=`500 18px ${MONO}`; ev.slice(-3).forEach((t,i)=>{ g.fillStyle = /OVERRIDE|errors|edited/.test(t) ? '#ff8a80' : '#c3ccd2'; g.fillText(t, RX+14, 546+i*28); });
+  g.fillStyle='#5f6f7a'; g.font=`500 20px ${BODY}`; g.fillText(`Boards: ${state.cycles}    Example values. Target pick rate 99.95 % (dashed line).`,16,Hd-16);
+  screenTex.needsUpdate = true;
+}
+/* ---------- PanaCIM terminal on the cart: the splice in four scans ---------- */
+function drawPcim(){
+  const g = pcimCanvas.getContext('2d'), Wd=640, Hd=440, F=MS.fault;
+  g.fillStyle='#f2f4f5'; g.fillRect(0,0,Wd,Hd);
+  g.fillStyle='#0b3a6e'; g.fillRect(0,0,Wd,52); g.fillStyle='#ffffff'; g.font=`700 26px ${BODY}`; g.fillText('PanaCIM  ·  Material verification', 16, 35);
+  if (F==='panacim.off'){ g.fillStyle='#c62a22'; g.fillRect(0,52,Wd,70); g.fillStyle='#fff'; g.font=`700 40px ${DISPLAY}`; g.fillText('VERIFY OFF', 20, 102); g.font=`600 20px ${BODY}`; g.fillText('set 02:15 · server error', 300, 100); }
+  else if (F==='panacim.override'){ g.fillStyle='#c62a22'; g.fillRect(0,52,Wd,70); g.fillStyle='#fff'; g.font=`700 30px ${DISPLAY}`; g.fillText('SLOT 13 MISMATCH → OVERRIDE', 20, 98); }
+  else { g.fillStyle='#1d7a4f'; g.fillRect(0,52,Wd,70); g.fillStyle='#fff'; g.font=`700 34px ${DISPLAY}`; g.fillText('VERIFY ON · INTERLOCK ON', 20, 100); }
+  g.fillStyle='#121619'; g.font=`700 24px ${BODY}`; g.fillText('Splice · slot 13 · CC0603-105 1uF', 16, 160);
+  const steps = ['1  SLOT', '2  FEEDER', '3  OLD REEL', '4  NEW REEL'], vals = ['13','F-0613','CC0603-105', F==='panacim.override' ? 'CC0603-106' : 'CC0603-105'];
+  const done = F && /^splice|^panacim/.test(F) ? 4 : MS.scanStep;
+  steps.forEach((s,i)=>{ const y = 200 + i*52, ok = i < done, mism = F==='panacim.override' && i===3;
+    g.fillStyle = mism ? '#fde2df' : ok ? '#e3f3e9' : '#e7eaec'; g.fillRect(16, y-30, Wd-32, 44);
+    g.fillStyle='#121619'; g.font=`700 22px ${MONO}`; g.fillText(s, 28, y);
+    g.font=`500 22px ${MONO}`; g.fillText(ok ? vals[i] : '—', 250, y);
+    g.fillStyle = mism ? '#c62a22' : ok ? '#1d7a4f' : '#7d8b95'; g.font=`700 22px ${MONO}`; g.fillText(mism ? 'MISMATCH' : ok ? 'OK' : 'WAIT', 500, y); });
+  g.fillStyle='#5f6f7a'; g.font=`500 18px ${BODY}`; g.fillText(MS.spliced || done===4 ? 'All four match: splice allowed.' : 'Scan in order. The machine waits for a match.', 16, Hd-18);
+  pcimTex.needsUpdate = true;
+}
+
+/* ---------- Charts: the four scans, pick rate per nozzle, who catches a wrong part, and the alarm screens ---------- */
+const LBL = {
+  slot:{ en:'SLOT', es:'SLOT', zh:'料站' }, feeder:{ en:'FEEDER', es:'FEEDER', zh:'供料器' }, old:{ en:'OLD REEL', es:'REEL VIEJO', zh:'旧料盘' }, nw:{ en:'NEW REEL', es:'REEL NUEVO', zh:'新料盘' }, splice:{ en:'SPLICE', es:'EMPALME', zh:'接料' },
+  p1:{ en:'right place', es:'lugar correcto', zh:'位置正确' }, p2:{ en:'right feeder', es:'feeder correcto', zh:'供料器正确' }, p3:{ en:'what is running', es:'qué está corriendo', zh:'正在用的料' }, p4:{ en:'same part', es:'mismo componente', zh:'元件相同' },
+  byp:{ en:'BYPASSES', es:'BYPASS', zh:'绕过行为' },
+  b1:{ en:'scan the old bag', es:'escanear la bolsa vieja', zh:'扫旧包装袋' }, b2:{ en:'skip the old reel', es:'brincar el reel viejo', zh:'跳过旧料盘' }, b3:{ en:'verification off', es:'verificación apagada', zh:'关闭验证' }, b4:{ en:'shared password', es:'contraseña compartida', zh:'共享密码' },
+  target:{ en:'target 99.95', es:'meta 99.95', zh:'目标 99.95' }, avg:{ en:'average', es:'promedio', zh:'平均' },
+  rows:{ en:['Missing part','Shifted part','Part on its side','Wrong resistor (marked)','Wrong capacitor (no marking)'], es:['Componente faltante','Componente corrido','Componente de lado','Resistencia equivocada (marcada)','Capacitor equivocado (sin marcado)'], zh:['缺件','元件偏移','元件侧立','电阻错料（有丝印）','电容错料（无丝印）'] },
+  cols:{ en:['Scan','AOI','ICT','To customer'], es:['Escaneo','AOI','ICT','Al cliente'], zh:['扫描','AOI','ICT','流到客户'] },
+  key:{ en:'Y caught   P maybe   N not caught   ! reaches the customer', es:'Y lo atrapa   P tal vez   N no lo atrapa   ! llega al cliente', zh:'Y 能发现   P 可能   N 不能发现   ! 流到客户' },
+};
+function drawLesson(g, X, Y, W, H, k){
+  g.fillStyle='#11161a'; g.fillRect(X,Y,W,H); const zh = state.lang==='zh', TF = zh?CJK:DISPLAY, BF = zh?CJK:BODY;
+  if (k===0){
+    const n=5, gap=14, bw=(W-40-gap*(n-1))/n, bh=110, y0=Y+30;
+    const items = [[L(LBL.slot),L(LBL.p1)],[L(LBL.feeder),L(LBL.p2)],[L(LBL.old),L(LBL.p3)],[L(LBL.nw),L(LBL.p4)],[L(LBL.splice),'']];
+    items.forEach(([t,sub],i)=>{ const x=X+20+i*(bw+gap); g.fillStyle = i===4 ? '#2f6f2a' : '#1f3d5c'; roundRect(g,x,y0,bw,bh,10); g.fill();
+      g.fillStyle='#78BE20'; g.font=`700 34px ${DISPLAY}`; if (i<4) g.fillText(String(i+1), x+10, y0+36);
+      g.fillStyle='#ffffff'; g.font=`700 ${zh?24:26}px ${TF}`; const tl = wrapAny(g,t,bw-16); tl.slice(0,2).forEach((l,j)=>g.fillText(l, x+10, y0+(i<4?66:50)+j*26));
+      g.fillStyle='#c3ccd2'; g.font=`500 17px ${BF}`; if (sub){ const sl=wrapAny(g,sub,bw-16).slice(0,2); sl.forEach((l,j)=>g.fillText(l, x+10, y0+bh+22+j*20)); }
+      if (i<4){ g.fillStyle='#78BE20'; g.beginPath(); g.moveTo(x+bw+2,y0+bh/2-9); g.lineTo(x+bw+gap-2,y0+bh/2); g.lineTo(x+bw+2,y0+bh/2+9); g.fill(); } });
+    const y1 = y0+bh+86; g.fillStyle='#ff6b5e'; g.font=`700 26px ${TF}`; g.fillText(L(LBL.byp), X+20, y1);
+    [L(LBL.b1),L(LBL.b2),L(LBL.b3),L(LBL.b4)].forEach((t,i)=>{ const x = X+20+(i%2)*(W/2-10), y = y1+40+Math.floor(i/2)*40; g.strokeStyle='#ff6b5e'; g.lineWidth=3; g.beginPath(); g.moveTo(x,y-14); g.lineTo(x+16,y+2); g.moveTo(x+16,y-14); g.lineTo(x,y+2); g.stroke(); g.fillStyle='#ffb3a8'; g.font=`600 24px ${BF}`; g.fillText(t, x+28, y); });
+  }
+  if (k===1){
+    const R=[99.96,99.95,99.97,99.94,96.8,99.95,99.96,99.93], vmin=95, vmax=100, P=50, x0=X+P, y0=Y+24, w=W-P-150, h=H-70, bw=w/8*0.66;
+    const ym=v=>y0+h-(v-vmin)/(vmax-vmin)*h; axes(g,x0,y0,w,h);
+    for (const v of [95,96,97,98,99,100]){ g.fillStyle='#7d8b95'; g.font=`500 15px ${MONO}`; g.fillText(String(v), X+8, ym(v)+5); }
+    R.forEach((v,i)=>{ const x=x0+10+i*w/8; g.fillStyle = v<99.5 ? '#e04a3f' : '#3aa7d8'; g.fillRect(x, ym(v), bw, y0+h-ym(v)); g.fillStyle='#e7ecef'; g.font=`600 16px ${MONO}`; g.fillText('N'+(i+1), x+4, y0+h+20); g.fillStyle = v<99.5 ? '#ff8a80' : '#c3ccd2'; g.fillText(v.toFixed(2), x-4, ym(v)-6); });
+    const avg = R.reduce((a,b)=>a+b,0)/R.length; hline(g,x0,w,ym(99.95),'#2fd06a',L(LBL.target),true); hline(g,x0,w,ym(avg),'#ffb020',`${L(LBL.avg)} ${avg.toFixed(1)}`,true);
+  }
+  if (k===2){
+    const rows=L(LBL.rows), cols=L(LBL.cols), cells=[['-','Y','P','-'],['-','Y','N','-'],['-','Y','P','-'],['Y','P','P','!'],['Y','N','P','!']];
+    const lw = W*0.40, cw=(W-lw-30)/4, rh=Math.min(54,(H-90)/6); let y=Y+34;
+    g.font=`700 20px ${BF}`; cols.forEach((c,i)=>{ g.fillStyle='#78BE20'; g.fillText(c, X+lw+10+i*cw+8, y); });
+    rows.forEach((r,j)=>{ y+=rh; g.fillStyle='#e7ecef'; g.font=`600 ${zh?20:19}px ${BF}`; wrapAny(g,r,lw-20).slice(0,2).forEach((l,q)=>g.fillText(l, X+14, y-8+q*20));
+      cells[j].forEach((c,i)=>{ const x=X+lw+10+i*cw; const col = c==='Y' ? '#2f8f4e' : c==='P' ? '#a8861d' : c==='N' ? '#7a2b26' : c==='!' ? '#c62a22' : '#2a343b'; g.fillStyle=col; g.fillRect(x+4, y-rh+14, cw-8, rh-10); g.fillStyle='#fff'; g.font=`700 24px ${MONO}`; g.textAlign='center'; g.fillText(c, x+cw/2, y-6); g.textAlign='left'; }); });
+    g.fillStyle='#9fb0bb'; g.font=`500 17px ${BF}`; g.fillText(L(LBL.key), X+14, Y+H-14);
+  }
+}
+function axes(g,X,Y,W,H){ g.strokeStyle='#5a6973'; g.lineWidth=2; g.beginPath(); g.moveTo(X,Y); g.lineTo(X,Y+H); g.lineTo(X+W,Y+H); g.stroke(); }
+function hline(g,X,W,y,col,label,dash){ g.strokeStyle=col; g.lineWidth=2; g.setLineDash(dash?[8,6]:[]); g.beginPath(); g.moveTo(X,y); g.lineTo(X+W,y); g.stroke(); g.setLineDash([]); if (label){ g.fillStyle=col; g.font=`600 17px ${MONO}`; g.fillText(label, X+W+6, y+6); } }
+// the alarm as the operator sees it: PanaCIM verification table, or the production monitor
+function drawCase(g, X, Y, W, H, cs){
+  const toneC = { red:'#c62a22', amber:'#b8860b', green:'#1d7a4f' }[cs.tone];
+  g.fillStyle='#f2f4f5'; g.fillRect(X,Y,W,H);
+  g.fillStyle='#0b3a6e'; g.fillRect(X,Y,W,40); g.fillStyle='#fff'; g.font=`700 20px ${BODY}`; g.fillText(cs.screen==='verify' ? 'PanaCIM  ·  Material verification' : 'Production monitor  ·  pick rate per nozzle', X+12, Y+27);
+  g.fillStyle=toneC; g.fillRect(X,Y+40,W,46); g.fillStyle='#fff'; let fs=28; do { g.font=`700 ${fs}px ${DISPLAY}`; fs-=2; } while (g.measureText(cs.alarm).width > W-24 && fs>16); g.fillText(cs.alarm, X+12, Y+73);
+  if (cs.screen==='verify'){
+    const cx=[X+12, X+W*0.26, X+W*0.55, X+W*0.80]; let y=Y+116; g.fillStyle='#5f6f7a'; g.font=`700 15px ${MONO}`; ['STEP','SCANNED','EXPECTED','RESULT'].forEach((t,i)=>g.fillText(t, cx[i], y));
+    for (const r of cs.rows){ y+=Math.min(52,(H-130)/4); const bad = !['OK','—','WAIT'].includes(r[3]); g.fillStyle = bad ? '#fde2df' : r[3]==='OK' ? '#e3f3e9' : '#e7eaec'; g.fillRect(X+6, y-30, W-12, 40);
+      r.forEach((t,i)=>{ g.fillStyle = i===3 ? (bad ? '#c62a22' : r[3]==='OK' ? '#1d7a4f' : '#5f6f7a') : '#121619'; let f2=19; do { g.font=`${i===3||i===0?700:500} ${f2}px ${MONO}`; f2--; } while (g.measureText(t).width > (i===3 ? X+W-cx[3]-10 : cx[i+1]-cx[i]-8) && f2>11); g.fillText(t, cx[i], y); }); }
+  } else {
+    const R = cs.rates, vmin=95, vmax=100, x0=X+44, y0=Y+104, w=W-60, h=H-150, ym=v=>y0+h-(Math.max(vmin,v)-vmin)/(vmax-vmin)*h;
+    g.strokeStyle='#9aa5ad'; g.lineWidth=1.5; g.beginPath(); g.moveTo(x0,y0); g.lineTo(x0,y0+h); g.lineTo(x0+w,y0+h); g.stroke();
+    for (const v of [95,97,99]){ g.fillStyle='#5f6f7a'; g.font=`500 14px ${MONO}`; g.fillText(String(v), X+10, ym(v)+5); }
+    g.strokeStyle='#1d7a4f'; g.setLineDash([6,5]); g.beginPath(); g.moveTo(x0,ym(99.95)); g.lineTo(x0+w,ym(99.95)); g.stroke(); g.setLineDash([]);
+    R.forEach((v,i)=>{ const x=x0+8+i*w/8, bw=w/8*0.62; g.fillStyle = v<99.5 ? '#d2322b' : '#2b6fa8'; g.fillRect(x, ym(v), bw, y0+h-ym(v)); g.fillStyle='#121619'; g.font=`600 14px ${MONO}`; g.fillText('N'+(i+1), x+2, y0+h+18); g.fillStyle = v<99.5 ? '#c62a22' : '#3a4750'; g.fillText(v.toFixed(2), x-4, ym(v)-5); });
+  }
+}
+
+/* ---------- In-headset sign: panel, buttons, grab bar ---------- */
+const PANEL_W = 1024, PANEL_H = 900, PANEL_SS = 2;
+const panelCanvas = document.createElement('canvas'); panelCanvas.width = PANEL_W*PANEL_SS; panelCanvas.height = PANEL_H*PANEL_SS;
+const panelTex = new THREE.CanvasTexture(panelCanvas); panelTex.colorSpace = THREE.SRGBColorSpace; panelTex.anisotropy = 16;
+const PW = 0.62, PH = PW*PANEL_H/PANEL_W;
+const panel = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshBasicMaterial({ map:panelTex }));
+const rig = new THREE.Group(); station.add(rig);
+const RIG_HOME = { p:V3(1.08, 0, 0.62), ry:-0.55 };
+rig.position.copy(RIG_HOME.p); rig.rotation.y = RIG_HOME.ry;
+const PANEL_CY = 1.42;
+panel.position.set(0, PANEL_CY, 0); panel.rotation.x = -0.1; panel.userData = { kind:'panel' }; rig.add(panel);
+const rigBarC = document.createElement('canvas'); rigBarC.width=512; rigBarC.height=72;
+const rigBar = new THREE.Mesh(new THREE.PlaneGeometry(0.22,0.031), new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(rigBarC), transparent:true }));
+rigBar.material.map.colorSpace = THREE.SRGBColorSpace;
+rigBar.position.set(0, PANEL_CY+PH/2+0.03, 0); rigBar.rotation.x=-0.1; rigBar.userData={ kind:'rig' }; rig.add(rigBar);
+function drawRigBar(){ const g=rigBarC.getContext('2d'); g.clearRect(0,0,512,72); g.fillStyle='#34414a'; roundRect(g,2,2,508,68,30); g.fill(); g.fillStyle='#e7ecef'; g.textAlign='center'; g.textBaseline='middle';
+  const t=L(BTN_TXT.grab); let fs=40; do { g.font=`700 ${fs}px ${state.lang==='zh'?CJK:DISPLAY}`; fs-=2; } while (g.measureText(t).width>470 && fs>20); g.fillText(t,256,38); rigBar.material.map.needsUpdate=true; }
+pickables.push(panel, rigBar);
+// a stand under the sign so it reads as a floor sign
+rig.add(noRay(at(cyl(0.015,0.015,PANEL_CY-PH/2-0.05,MAT.charcoal,12),0,(PANEL_CY-PH/2-0.05)/2,-0.03)));
+rig.add(noRay(at(cyl(0.16,0.18,0.02,MAT.charcoal,24),0,0.01,-0.03)));
+
+const BTN_DEFS = ['next','run','mode','restart','place','lang','come','exit'];
+const BTN = {};
+BTN_DEFS.forEach((action, i)=>{
+  const c=document.createElement('canvas'); c.width=320; c.height=110;
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(0.12,0.041), new THREE.MeshBasicMaterial({ map:t, transparent:true }));
+  if (action==='lang' || action==='come' || action==='exit'){ m.position.set(action==='lang'?0.21:action==='exit'?0.36:-0.21, PANEL_CY+PH/2+0.03, action==='exit'?0.02:0.004); m.scale.setScalar(0.75); m.rotation.x=-0.1; if (action==='exit') m.rotation.y=-0.3; }
+  else { const row = i<3 ? 0 : 1, col = i<3 ? i : i-3; m.position.set(-0.20+col*0.135 + (row===0?0.0675:0), PANEL_CY-PH/2-0.04-row*0.052, 0.02); m.rotation.x=-0.25; m.scale.setScalar(row===0?1.05:1); }
+  m.userData = { kind:'btn', action }; rig.add(m); pickables.push(m);
+  BTN[action] = { mesh:m, canvas:c, tex:t, hover:false, enabled:true };
+});
+let exitArm = 0;
+function btnLabel(a){
+  if (a==='exit' && exitArm && performance.now()-exitArm<4000) return L(BTN_TXT.exitQ);
+  if (a==='mode') return L(UI.modeName[state.mode]);
+  if (a==='lang') return `${L(BTN_TXT.lang)}: ${LANG_LABEL[state.lang]}`;
+  return L(BTN_TXT[a]);
+}
+function drawButton(a){
+  const b=BTN[a], g=b.canvas.getContext('2d'), Wd=320, Hd=110; g.clearRect(0,0,Wd,Hd);
+  g.globalAlpha = b.enabled ? 1 : 0.35;
+  g.fillStyle = a==='next' ? '#78BE20' : a==='exit' ? (b.hover?'#7a3329':'#5a2620') : a==='run' ? (b.hover?'#2f7fe8':'#2b6fe0') : (b.hover?'#3a4750':'#242c31');
+  roundRect(g,4,4,Wd-8,Hd-8,12); g.fill(); g.strokeStyle = b.hover ? '#78BE20' : '#5a6973'; g.lineWidth=4; roundRect(g,4,4,Wd-8,Hd-8,12); g.stroke();
+  g.fillStyle = a==='next' ? '#0d1a02' : a==='exit' ? '#ffd9d3' : '#e7ecef';
+  const txt = btnLabel(a); let fs=46; do { g.font=`700 ${fs}px ${state.lang==='zh'?CJK:DISPLAY}`; fs-=2; } while (g.measureText(txt).width>Wd-28 && fs>20);
+  g.textAlign='center'; g.textBaseline='middle'; g.fillText(txt, Wd/2, Hd/2+2); g.globalAlpha=1; b.tex.needsUpdate=true;
+}
+function redrawBtns(){ for (const a of BTN_DEFS) drawButton(a); }
+
+function wrapAny(g, text, maxW){
+  const out=[]; if (!text) return out;
+  if (state.lang==='zh'){ let line=''; for (const ch of (text.match(/[A-Za-z0-9.\-]+|[\s\S]/g)||[])){ const t=line+ch; if (g.measureText(t).width>maxW && line){ out.push(line); line=ch; } else line=t; } if (line) out.push(line); return out; }
+  let line=''; for (const w of text.split(' ')){ const t=line?line+' '+w:w; if (g.measureText(t).width>maxW && line){ out.push(line); line=w; } else line=t; } if (line) out.push(line); return out;
+}
+
+/* ---------- Views: what the sign and the card show ---------- */
+function partView(id){ const p=PART[id], t=L(p); return { kind:'part', id, n:p.n, name:t.name, does:t.does, ctrl:t.ctrl, how:t.how, often:t.often, wrong:t.wrong, more:t.more, tile:p.tile }; }
+function faultView(id){
+  const p=PART[id], t=L(p), key=MS.fault, f = key && key.startsWith(id+'.') ? faultOf(key) : null;
+  return { kind:'fault', id, n:p.n, name:t.name, does:t.does, prevent:`${t.ctrl} (${t.often})`, f, fkey:key,
+    opts:[ ...FAULTS[id].map(o=>({ label:L(o).name, key:id+'.'+o.id, on:key===id+'.'+o.id })), { label:L(UI.normal), key:null, on:!f } ] };
+}
+const QUIZ_FAULTS = 6, QUIZ_REVIEWS = 4, PASS_PTS = 13;
+function fillT2(s, m){ return s.replace(/\{(\w+)\}/g, (_,k)=>m[k] ?? ''); }
+function reviewView(cs, no, ans){ const t=L(cs); const v = { kind:'review', cs, no, ctx:t.ctx, ans };
+  if (ans){ v.ok = ans===cs.decision; v.feedback = (v.ok ? L(UI.right) : fillT(L(UI.wrongCall),{ d:L(DECIDE[cs.decision]) })) + ' ' + t.why; }
+  v.opts = Object.keys(DECIDE).map(k=>({ label:L(DECIDE[k]), key:k, on:ans===k }));
+  return v; }
+function view(){
+  if (state.mode==='learn'){ return state.sel ? partView(state.sel) : { kind:'text', title:L(UI.touchT), text:L(UI.touchX) }; }
+  if (state.mode==='guided'){
+    const s = GUIDE[state.g];
+    const no = `${L(UI.step)} ${state.g+1} ${L(UI.of)} ${GUIDE.length}`;
+    if (state.peek) return { ...partView(state.peek), no };
+    if (s.kind==='part') return { ...partView(s.id), no };
+    if (s.kind==='chart') return { kind:'chart', k:s.k, title:L(s).t, text:L(s).x, no };
+    const t = L(s); return { kind:'text', title:t.t, text:t.x, no };
+  }
+  if (state.mode==='review'){ const r=state.rev; if (!r) return { kind:'text', title:'', text:'' };
+    if (r.i >= r.list.length) return { kind:'text', title:L(UI.reviewT), text:fillT(L(UI.revDone),{ c:r.correct, t:r.list.length }) };
+    return reviewView(r.list[r.i], `${L(UI.case)} ${r.i+1} ${L(UI.of)} ${r.list.length}`, r.ans); }
+  if (state.mode==='fault'){ return state.sel ? faultView(state.sel) : { kind:'text', title:L(UI.faultPick), text:L(UI.faultPickX) }; }
+  const q = state.quiz;
+  if (!q) return { kind:'text', title:'', text:'' };
+  if (q.i >= q.list.length) return { kind:'result' };
+  const no = `${q.i+1} ${L(UI.of)} ${q.list.length}`, cur=q.list[q.i];
+  if (cur.kind==='review') return reviewView(cur.cs, `${L(UI.case)} ${no}`, q.phase==='answered' ? q.ans : null);
+  if (q.phase==='run') return { kind:'text', title:L(UI.board)+' '+no, text:fillT(L(UI.aRun),{ i:q.i+1, t:q.list.length }), no:`${L(UI.board)} ${no}` };
+  if (q.phase==='inspect') return { kind:'quiz', no:`${L(UI.board)} ${no}`, prompt:L(UI.aInspect) };
+  if (q.phase==='which'){ const p=PART[q.picked]; return { kind:'quiz', no:`${L(UI.board)} ${no}`, prompt:`${p.n} · ${L(p).name}. ${L(UI.aWhich)}`, opts:FAULTS[q.picked].map(o=>({ label:L(o).name, key:q.picked+'.'+o.id, on:false })) }; }
+  const f = faultOf(cur.key); return { kind:'quiz', no:`${L(UI.board)} ${no}`, prompt:q.feedback, tone:q.ok.part && q.ok.cause ? 'ok' : 'err', f, id:cur.part };
+}
+const ZCACHE = {};
+function zoomTo(g, X, Y, size, type, region){
+  if (LOUPE.on && !region){ g.save(); g.beginPath(); g.arc(X+size/2, Y+size/2, size/2, 0, 7); g.clip(); g.drawImage(loupeCanvas, X, Y, size, size); g.restore(); }
+  else { const rg = region || DEF_REGION[type] || DEF_REGION.good; const key=type+'|'+Math.round(size)+'|'+rg.join(','); let c=ZCACHE[key]; if (!c){ c=document.createElement('canvas'); c.width=c.height=Math.round(size); drawBoardRegion(c.getContext('2d'), 0, 0, c.width, rg[0], rg[1], LOUPE_SPAN, type); ZCACHE[key]=c; }
+    g.save(); g.beginPath(); g.arc(X+size/2, Y+size/2, size/2, 0, 7); g.clip(); g.drawImage(c, X, Y, size, size); g.restore(); }
+  g.strokeStyle='#2b3135'; g.lineWidth=Math.max(4,size*0.025); g.beginPath(); g.arc(X+size/2, Y+size/2, size/2-2, 0, 7); g.stroke();
+}
+function zoomSquare(g, X, Y, W, H, type, region){ const key='sq|'+type+'|'+W+'x'+H+'|'+region.join(','); let c=ZCACHE[key]; if (!c){ c=document.createElement('canvas'); c.width=W; c.height=W; drawBoardRegion(c.getContext('2d'),0,0,W,region[0],region[1],LOUPE_SPAN*0.8,type); ZCACHE[key]=c; } g.drawImage(c, 0, (W-H)/2, W, H, X, Y, W, H); }
+function drawZoomCopies(){ try{ const v=view(); const c=$('zoomPic'); if (c && !c.hidden){ const g=c.getContext('2d'); g.clearRect(0,0,c.width,c.height); zoomTo(g,0,0,c.width, v.f ? v.f.board : (MS.type||'good')); }
+  const cc=$('chartPic'); if (cc && !cc.hidden){ const g=cc.getContext('2d'); g.clearRect(0,0,cc.width,cc.height); if (v.kind==='chart') drawLesson(g,0,0,cc.width,cc.height,v.k); if (v.kind==='review') drawCase(g,0,0,cc.width,cc.height,v.cs); }
+  drawPanel(); }catch(e){ console.error(e); } }
+
+let PANEL_HOT = [], PANEL_HOVER = -1;
+function chips(g, opts, X, y, w, act){
+  const n = opts.length, gap = 14, cw = (w - gap*(n-1))/n, zh = state.lang==='zh';
+  opts.forEach((o,i)=>{ const x = X + i*(cw+gap), idx = PANEL_HOT.length, hov = idx===PANEL_HOVER;
+    g.fillStyle = o.on ? '#78BE20' : hov ? '#3a4750' : '#2a343b'; roundRect(g,x,y,cw,74,12); g.fill();
+    g.strokeStyle = hov ? '#78BE20' : '#5a6973'; g.lineWidth=3; roundRect(g,x,y,cw,74,12); g.stroke();
+    g.fillStyle = o.on ? '#0d1a02' : '#f2f5f7'; let fs = 30, lines;
+    for (;;){ g.font=`700 ${fs}px ${zh?CJK:DISPLAY}`; lines = wrapAny(g, zh ? o.label : o.label.toUpperCase(), cw-20); if (lines.length<=2 && lines.every(l=>g.measureText(l).width<=cw-20) || fs<=18) break; fs-=2; }
+    g.textAlign='center'; lines.slice(0,2).forEach((l,k)=>g.fillText(l, x+cw/2, y+ (lines.length===1 ? 47 : 32 + k*(fs+2)))); g.textAlign='left';
+    PANEL_HOT.push({ x, y, w:cw, h:74, run:()=>act(o.key) }); });
+}
+const TILE_REGION = { good:[-89,-44], missing:[-89,-44], shift:[-89,-44], billboard:[-89,-44], wrongR:[-97,-44], wrongC:[-89,-44], offset:[-89,-44], rev:[-12,-56] };
+function drawTile(g, x, y, w, h, type, label, bad, stamp){
+  g.fillStyle='#11161a'; g.fillRect(x,y,w,h);
+  const rg = TILE_REGION[type] || TILE_REGION.good, iw = Math.round(w-12), key='tile|'+type+'|'+iw; let c = ZCACHE[key];
+  if (!c){ c=document.createElement('canvas'); c.width=c.height=iw; drawBoardRegion(c.getContext('2d'),0,0,iw,rg[0],rg[1],LOUPE_SPAN,type,5); ZCACHE[key]=c; }
+  const ih = h-46; g.drawImage(c, 0, (iw-ih)/2, iw, ih, x+6, y+40, iw, ih);
+  g.strokeStyle = bad ? '#f07161' : '#47c08a'; g.lineWidth = 4; g.strokeRect(x+2,y+2,w-4,h-4);
+  g.fillStyle = bad ? '#f07161' : '#47c08a'; g.font = `700 26px ${state.lang==='zh'?CJK:DISPLAY}`; g.textBaseline='alphabetic'; g.fillText(label, x+12, y+30);
+  if (stamp){ const col = stamp==='ESCAPE' ? '#ff3b30' : stamp==='OK' ? '#2fd06a' : '#ffb020'; g.font=`700 ${Math.round(h*0.13)}px ${DISPLAY}`; const tw=g.measureText(stamp).width, bh=h*0.17, bx=x+w-tw-30, by=y+h-bh-10; g.fillStyle='rgba(17,22,26,0.85)'; g.fillRect(bx,by,tw+20,bh); g.strokeStyle=col; g.lineWidth=3; g.strokeRect(bx,by,tw+20,bh); g.fillStyle=col; g.fillText(stamp, bx+10, by+bh*0.78); }
+}
+function drawPanel(){
+  const g=panelCanvas.getContext('2d'); g.setTransform(PANEL_SS,0,0,PANEL_SS,0,0);
+  const Wd=PANEL_W, Hd=PANEL_H, X=44, zh=state.lang==='zh', TF=zh?CJK:DISPLAY, BF=zh?CJK:BODY, MF=zh?CJK:MONO;
+  PANEL_HOT = [];
+  g.fillStyle='#1b2125'; g.fillRect(0,0,Wd,Hd);
+  const v = view();
+  let accent = '#78BE20';
+  if (v.kind==='result') accent = quizPass() ? '#47c08a' : '#f07161';
+  if (v.kind==='fault' && v.f) accent = '#f07161';
+  if (v.kind==='review' && v.ans) accent = v.ok ? '#47c08a' : '#f07161';
+  g.fillStyle=accent; g.fillRect(0,0,10,Hd);
+  g.textBaseline='alphabetic'; g.textAlign='left';
+  g.fillStyle='#78BE20'; g.font=`600 26px ${MF}`; g.fillText(`${L(UI.mod)} · ${L(UI.modeName[state.mode])}`, X, 52);
+  g.fillStyle='#34414a'; g.fillRect(Wd-150,24,110,40); g.fillStyle='#e7ecef'; g.font=`700 26px ${MF}`; g.textAlign='center'; g.fillText(LANG_LABEL[state.lang], Wd-95, 53); g.textAlign='left';
+  let y = 100;
+  if (v.no){ g.fillStyle='#c3ccd2'; g.font=`600 26px ${MF}`; g.fillText(v.no, X, y); y += 8; }
+  const LW = 540, tx = 610, tw = 372;
+  const titleWithBadge = (n, name)=>{
+    const cx=X+36, cy=y+46; g.fillStyle='#78BE20'; g.beginPath(); g.arc(cx,cy,34,0,7); g.fill(); g.fillStyle='#0d1a02'; g.font=`700 48px ${DISPLAY}`; g.textAlign='center'; g.fillText(String(n),cx,cy+17); g.textAlign='left';
+    const NW = 600 - (X+86) - 10, nm = zh ? name : name.toUpperCase(); let fs = zh?54:62, nl;
+    for (;;){ g.font=`700 ${fs}px ${TF}`; nl = g.measureText(nm).width<=NW ? [nm] : wrapAny(g, nm, NW); if ((nl.length===1) || (nl.length===2 && fs<=50) || fs<=36) break; fs-=2; }
+    g.fillStyle='#ffffff'; if (nl.length===1) g.fillText(nl[0], X+86, cy+20); else { g.fillText(nl[0], X+86, cy-4); g.fillText(nl[1], X+86, cy-4+fs); }
+    y = cy + 66 + (nl.length>1 ? fs-20 : 0);
+  };
+  const row = (lab, val, color='#78BE20', vcol='#f2f5f7', maxL=2, w=LW, lim=620)=>{ if (y > lim-40) return; g.fillStyle=color; g.font=`600 20px ${MF}`; g.fillText(lab, X, y); y+=29; g.fillStyle=vcol; g.font=`500 26px ${BF}`; for (const l of wrapAny(g, val, w).slice(0,maxL)){ if (y > lim) break; g.fillText(l, X, y); y+=31; } y+=8; };
+  const outcomeTile = (f, label)=>{ g.fillStyle = '#f07161'; g.font=`700 26px ${TF}`; g.fillText(label, tx, 140); zoomTo(g, tx+10, 156, tw-20, f.board); g.fillStyle='#ffb3a8'; g.font=`600 22px ${BF}`; let yy=156+tw-20+34; for (const l of wrapAny(g, L(OUTCOME_CAP[f.outcome]), tw).slice(0,4)){ g.fillText(l, tx, yy); yy+=26; } };
+  if (v.kind==='part'){
+    titleWithBadge(v.n, v.name);
+    g.fillStyle='#f2f5f7'; g.font=`500 32px ${BF}`; for (const l of wrapAny(g, v.does, LW).slice(0,2)){ g.fillText(l, X, y); y+=40; }
+    y += 10;
+    const r2 = (lab, val, bad)=>{ g.fillStyle = bad ? '#f07161' : '#78BE20'; g.font=`600 22px ${MF}`; g.fillText(lab, X, y); y+=34; g.fillStyle = bad ? '#ffb3a8' : '#f2f5f7'; g.font=`${bad?600:500} 30px ${BF}`; for (const l of wrapAny(g, val, LW).slice(0,2)){ g.fillText(l, X, y); y+=37; } y+=12; };
+    r2(L(UI.ctrl), v.ctrl); r2(L(UI.how), v.how); r2(L(UI.often), v.often); r2(L(UI.wrong), v.wrong, true);
+    const th = 200;
+    drawTile(g, tx, 150, tw, th, 'good', L(UI.good), false, 'OK');
+    drawTile(g, tx, 150+th+24, tw, th, v.tile.board, L(UI.wrong), true, v.tile.stamp);
+    g.fillStyle='#c3ccd2'; g.font=`500 24px ${BF}`; let yy = 150+2*th+60; for (const l of wrapAny(g, v.more, tw).slice(0,4)){ g.fillText(l, tx, yy); yy+=30; }
+  } else if (v.kind==='fault'){
+    titleWithBadge(v.n, v.name);
+    if (v.f){ const t=L(v.f); g.fillStyle='#f07161'; g.font=`700 ${zh?36:40}px ${TF}`; for (const l of wrapAny(g, zh?t.name:t.name.toUpperCase(), LW).slice(0,2)){ g.fillText(l, X, y); y+=42; } y+=6;
+      row(L(UI.see), t.see, '#78BE20', '#f2f5f7', 3); row(L(UI.why), t.why, '#78BE20', '#f2f5f7', 3); row(L(UI.prevent), v.prevent, '#47c08a', '#cfeeb0', 3);
+      outcomeTile(v.f, LOUPE.on ? L(UI.loupe) : L(UI.real)); }
+    else { g.fillStyle='#f2f5f7'; g.font=`500 32px ${BF}`; for (const l of wrapAny(g, v.does, LW).slice(0,2)){ g.fillText(l, X, y); y+=40; } y+=20;
+      g.fillStyle='#ffffff'; g.font=`600 36px ${BF}`; for (const l of wrapAny(g, L(UI.howFail), Wd-2*X)){ g.fillText(l, X, y); y+=44; } }
+    chips(g, v.opts, X, 636, Wd-2*X, (k)=>chooseFault(k));
+  } else if (v.kind==='text'){
+    let fs = zh?60:70; const tt = zh ? v.title : v.title.toUpperCase(); let tl; for(;;){ g.font=`700 ${fs}px ${TF}`; tl=wrapAny(g,tt,Wd-2*X); if (tl.length<=2 || fs<=46) break; fs-=4; }
+    g.fillStyle='#ffffff'; for (const l of tl){ y+=fs+4; g.fillText(l, X, y); }
+    y += 18; g.fillStyle='#f2f5f7'; g.font=`500 36px ${BF}`; for (const l of wrapAny(g, v.text, Wd-2*X).slice(0,10)){ y+=48; g.fillText(l, X, y); }
+  } else if (v.kind==='chart'){
+    g.fillStyle='#ffffff'; g.font=`700 ${zh?48:54}px ${TF}`; y+=56; g.fillText(zh?v.title:v.title.toUpperCase(), X, y);
+    g.fillStyle='#f2f5f7'; g.font=`500 25px ${BF}`; y+=10; for (const l of wrapAny(g, v.text, Wd-2*X).slice(0,7)){ y+=31; g.fillText(l, X, y); }
+    drawLesson(g, X, y+16, Wd-2*X, Hd-200-(y+16), v.k);
+  } else if (v.kind==='review'){
+    const col = v.ans ? (v.ok ? '#47c08a' : '#f07161') : '#ffffff';
+    g.fillStyle=col; g.font=`600 25px ${BF}`; y+=4; for (const l of wrapAny(g, v.ans ? v.feedback : v.ctx, Wd-2*X).slice(0,5)){ y+=31; g.fillText(l, X, y); }
+    const cy = Math.max(y+18, 300); drawCase(g, X, cy, Wd-2*X, 616-cy, v.cs);
+    chips(g, v.opts, X, 636, Wd-2*X, (k)=>decide(k));
+  } else if (v.kind==='quiz'){
+    y += 20; const pc = v.tone==='ok' ? '#47c08a' : v.tone==='err' ? '#f07161' : '#ffffff';
+    g.fillStyle=pc; g.font=`600 34px ${BF}`; for (const l of wrapAny(g, v.prompt, LW).slice(0,6)){ y+=42; g.fillText(l, X, y); }
+    y += 24;
+    if (v.f){ const t=L(v.f); row(L(UI.see), t.see, '#78BE20', '#f2f5f7', 3); row(L(UI.why), t.why, '#78BE20', '#f2f5f7', 3); }
+    g.fillStyle = '#78BE20'; g.font=`700 26px ${TF}`; g.fillText(LOUPE.on ? L(UI.loupe) : L(UI.real), tx, 140); zoomTo(g, tx+10, 156, tw-20, MS.type);
+    if (v.f){ g.fillStyle='#ffb3a8'; g.font=`600 22px ${BF}`; let yy=156+tw-20+34; for (const l of wrapAny(g, L(OUTCOME_CAP[v.f.outcome]), tw).slice(0,4)){ g.fillText(l, tx, yy); yy+=26; } }
+    else if (!v.opts){ g.fillStyle='#c3ccd2'; g.font=`500 24px ${BF}`; let yy=156+tw-20+36; for (const l of wrapAny(g, L(UI.loupeXR), tw).slice(0,3)){ g.fillText(l, tx, yy); yy+=30; } }
+    if (v.opts) chips(g, v.opts, X, 636, Wd-2*X, (k)=>answerFault(k));
+  } else if (v.kind==='result'){
+    const q=state.quiz, ok=quizPass();
+    g.fillStyle = ok ? '#47c08a' : '#f07161'; g.font=`700 ${zh?110:130}px ${TF}`; g.fillText(L(ok?UI.pass:UI.fail), X, y+130);
+    g.fillStyle='#f2f5f7'; g.font=`500 36px ${BF}`; let yy=y+200; for (const l of wrapAny(g, fillT(L(UI.score),{ c:q.pts, t:quizTotal(), p:PASS_PTS }), Wd-2*X)){ g.fillText(l,X,yy); yy+=46; }
+    g.fillStyle='#c3ccd2'; g.font=`500 30px ${BF}`; yy+=8; for (const l of wrapAny(g, `${L(UI.time)} ${fmt(q.tEnd-q.t0)}   ${L(UI.errs)} ${state.errors}`, Wd-2*X)){ g.fillText(l,X,yy); yy+=40; }
+    yy+=10; for (const l of wrapAny(g, L(UI.again), Wd-2*X)){ g.fillText(l,X,yy); yy+=40; }
+  }
+  const tone={ err:'#f07161', ok:'#47c08a', info:'#c3ccd2' }[state.msg.tone];
+  g.fillStyle='#242c31'; g.fillRect(24,Hd-178,Wd-48,100);
+  g.fillStyle=tone; g.font=`600 30px ${BF}`; wrapAny(g, state.msg.text||'', Wd-2*X-20).slice(0,2).forEach((l,i)=>g.fillText(l,X,Hd-138+i*38));
+  g.fillStyle='#34414a'; g.fillRect(X,Hd-60,Wd-2*X,2);
+  g.fillStyle='#c3ccd2'; g.font=`600 25px ${MF}`;
+  const foot = state.mode==='assess' ? `${L(UI.time)} ${fmt(elapsed())}   ${L(UI.pts)} ${state.quiz?.pts ?? 0}   ${L(UI.errs)} ${state.errors}` : state.mode==='learn' ? `${L(UI.seen)} ${state.seen.size} / 6` : state.mode==='guided' ? `${L(UI.step)} ${state.g+1} / ${GUIDE.length}` : state.mode==='review' ? `${L(UI.case)} ${Math.min((state.rev?.i??0)+1, REVIEW.length)} / ${REVIEW.length}   ✓ ${state.rev?.correct ?? 0}` : (MS.fault ? L(faultOf(MS.fault)).name : L(UI.normal));
+  g.fillText(foot, X, Hd-22);
+  if (renderer.xr.isPresenting){ const nc=ctrls.filter(C=>C.on && !C.isHand).length, nh=HANDS.filter(H=>H.active).length; g.textAlign='right'; g.fillStyle = nc||nh ? '#c3ccd2' : '#f07161'; g.fillText(`${L(UI.ctrls)} ${nc} · ${L(UI.hands)} ${nh}`, Wd-X, Hd-22); g.textAlign='left'; }
+  panelTex.needsUpdate = true;
+}
+function hotAt(uv){ if (!uv) return -1; const x = uv.x*PANEL_W, y = (1-uv.y)*PANEL_H; return PANEL_HOT.findIndex(h=>x>=h.x && x<=h.x+h.w && y>=h.y && y<=h.y+h.h); }
+
+
+/* ---------- Desktop card ---------- */
+function fmt(ms){ const s=Math.max(0,Math.floor(ms/1000)); return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; }
+function elapsed(){ const q=state.quiz; if (state.mode!=='assess' || !q) return 0; return (q.tEnd || performance.now()) - q.t0; }
+const MODES = ['learn','guided','review','fault','assess'], MODE_ID = { learn:'mLearn', guided:'mGuided', review:'mReview', fault:'mFault', assess:'mAssess' };
+function syncStatic(){
+  $('eyebrow').textContent=L(UI.eyebrow); $('title').textContent=L(UI.title);
+  for (const m of MODES) $(MODE_ID[m]).textContent = L(UI.modeBtn[m]);
+  for (const [id,t] of Object.entries(DESK_BTN)) $(id).textContent=L(t);
+  $('partsSum').textContent=L(UI.parts); $('note').textContent=L(UI.note); $('help').textContent=L(UI.help);
+  $('mA').firstChild.nodeValue = state.mode==='learn' ? L(UI.seen)+' ' : L(UI.time)+' '; $('mB').firstChild.nodeValue = L(UI.pts)+' ';
+  $('wTitle').textContent=L(UI.title); $('wText').textContent=L(UI.welcome); $('wStart').textContent=L(UI.wStart); $('wQuiet').textContent=L(UI.wQuiet);
+  $('bAR').textContent=L(UI.bAR); $('bVR').textContent=L(UI.bVR); if ($('xrNote').dataset.k==='noXR') $('xrNote').textContent=L(UI.noXR);
+  for (const [k,id] of [['en','lEn'],['es','lEs'],['zh','lZh']]) $(id).classList.toggle('on', state.lang===k);
+  for (const m of MODES) $(MODE_ID[m]).classList.toggle('on', state.mode===m);
+  drawRigBar(); if (!LOUPE.on) drawLoupeIdle();
+}
+function mxRows(rows){ $('mx').innerHTML=''; for (const [lab,val,bad] of rows){ const dt=document.createElement('dt'); dt.textContent=lab; const dd=document.createElement('dd'); dd.textContent=val; if (bad) dd.className='bad'; $('mx').append(dt,dd); } }
+function optButtons(opts, act){ const o=$('opts'); o.innerHTML=''; o.hidden=!opts; if (!opts) return; for (const x of opts){ const b=document.createElement('button'); b.type='button'; b.textContent=x.label; if (x.on) b.className='on'; b.onclick=()=>act(x.key); o.append(b); } }
+function syncUI(){
+  const v = view();
+  $('stepNo').textContent = v.no || (state.mode==='learn' && v.kind==='part' ? `${v.n} / 6` : '');
+  $('mx').hidden = !(v.kind==='part' || (v.kind==='fault' && v.f) || (v.kind==='quiz' && v.f)); $('tiles').hidden = v.kind!=='part';
+  $('zoomPic').hidden = !(v.kind==='fault' || v.kind==='quiz');
+  $('chartPic').hidden = !(v.kind==='chart' || v.kind==='review');
+  $('now').className = 'now' + (v.kind==='result' ? (quizPass()?' done-pass':' done-fail') : '');
+  optButtons(null); $('stepText').className='';
+  if (v.kind==='part'){
+    $('stepTitle').textContent = `${v.n} · ${v.name}`; $('stepText').textContent = v.does;
+    mxRows([[L(UI.ctrl),v.ctrl],[L(UI.how),v.how],[L(UI.often),v.often],[L(UI.wrong),v.wrong,true]]);
+    const g1=$('tileGood').getContext('2d'), g2=$('tileBad').getContext('2d'); drawTile(g1,0,0,400,230,'good',L(UI.good),false,'OK'); drawTile(g2,0,0,400,230,v.tile.board,L(UI.wrong),true,v.tile.stamp);
+    $('stepHint').textContent = v.more;
+  } else if (v.kind==='fault'){
+    $('stepTitle').textContent = `${v.n} · ${v.name}`;
+    if (v.f){ const t=L(v.f); $('stepText').textContent = t.name; mxRows([[L(UI.see),t.see],[L(UI.why),t.why],[L(UI.defect),L(OUTCOME_CAP[v.f.outcome]),true],[L(UI.prevent),v.prevent]]); $('stepHint').textContent = LOUPE.on ? L(UI.loupeDesk) : ''; }
+    else { $('stepText').textContent = L(UI.howFail); $('stepHint').textContent=''; }
+    optButtons(v.opts, chooseFault);
+  } else if (v.kind==='text'){ $('stepTitle').textContent=v.title; $('stepText').textContent=v.text; $('stepHint').textContent=''; }
+  else if (v.kind==='chart'){ $('stepTitle').textContent=v.title; $('stepText').textContent=v.text; $('stepHint').textContent=''; }
+  else if (v.kind==='review'){ $('stepTitle').textContent = v.ans ? L(DECIDE[v.ans]) : L(UI.decide); $('stepText').textContent = v.ans ? v.feedback : v.ctx; if (v.ans) $('stepText').className='msg '+(v.ok?'ok':'err');
+    $('stepHint').textContent = L(UI.limits); optButtons(v.opts, decide); }
+  else if (v.kind==='quiz'){ $('stepTitle').textContent = v.opts ? L(UI.aWhich) : v.f ? L(v.f).name : L(UI.aWhich); $('stepText').textContent=v.prompt; if (v.tone) $('stepText').className='msg '+v.tone;
+    if (v.f){ const t=L(v.f); mxRows([[L(UI.see),t.see],[L(UI.why),t.why],[L(UI.defect),L(OUTCOME_CAP[v.f.outcome]),true]]); }
+    $('stepHint').textContent = LOUPE.on ? L(UI.loupeDesk) : ''; if (v.opts) optButtons(v.opts, answerFault); }
+  else if (v.kind==='result'){ const q=state.quiz; $('stepTitle').innerHTML=''; const s=document.createElement('span'); s.className='verdict '+(quizPass()?'pass':'fail'); s.textContent=L(quizPass()?UI.pass:UI.fail); $('stepTitle').append(s); $('stepText').textContent=fillT(L(UI.score),{ c:q.pts, t:quizTotal(), p:PASS_PTS }); $('stepHint').textContent=L(UI.again); }
+  const m=$('msg'); m.textContent=state.msg.text; m.className='msg '+state.msg.tone;
+  $('tTime').textContent = state.mode==='learn' ? `${state.seen.size}/6` : fmt(elapsed()); $('tErr').textContent = state.quiz?.pts ?? 0;
+  $('mB').hidden = state.mode!=='assess'; $('mA').hidden = state.mode==='guided' || state.mode==='fault' || state.mode==='review';
+  const list=$('partsList'); list.innerHTML='';
+  if (state.mode==='learn' || state.mode==='guided' || state.mode==='fault') for (const p of PARTS){ const li=document.createElement('li'); li.textContent=L(p).name; if (state.seen.has(p.id)) li.classList.add('done'); if (state.sel===p.id) li.classList.add('cur'); li.onclick=()=>touchPart(p.id); list.append(li); }
+  $('partsBox').hidden = !(state.mode==='learn' || state.mode==='guided' || state.mode==='fault');
+  const runOK = !anim && state.mode!=='assess' && state.mode!=='review';
+  $('bRun').disabled = !runOK; BTN.run.enabled = runOK;
+  const q = state.quiz, r = state.rev;
+  const nextOK = state.mode==='learn' || state.mode==='guided' ? true : state.mode==='fault' ? false : state.mode==='review' ? (r && r.ans && r.i < r.list.length) : (q && q.phase==='answered' && q.i < q.list.length);
+  $('bNext').disabled = !nextOK; BTN.next.enabled = !!nextOK;
+  redrawBtns(); drawZoomCopies(); drawScreen();
+}
+
+/* ---------- Messages and voice ---------- */
+function say(text, tone='info'){ state.msg = { text, tone }; syncMsg(); }
+function syncMsg(){ const m=$('msg'); m.textContent=state.msg.text; m.className='msg '+state.msg.tone; drawPanel(); }
+let AC = null; const voiceBuf = {}; let voiceSrc = null;
+function audio(){ try{ AC = AC || new (window.AudioContext||window.webkitAudioContext)(); if (AC.state==='suspended') AC.resume(); }catch(e){ AC=null; } return AC; }
+function b64ToBuf(b64){ const bin=atob(b64), u=new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; }
+async function playClip(key){ const ac=audio(); if (!ac) return false; try{ if (!voiceBuf[key]) voiceBuf[key]=await ac.decodeAudioData(b64ToBuf(window.VOICE_CLIPS[key])); try{ voiceSrc?.stop(); }catch(e){} const s=ac.createBufferSource(); s.buffer=voiceBuf[key]; s.connect(ac.destination); s.start(); voiceSrc=s; return true; }catch(e){ return false; } }
+function speak(text){
+  if (!state.voice || !text) return;
+  const key = state.lang+'|'+text;
+  if (window.VOICE_CLIPS[key]){ playClip(key); return; }
+  try{ const ss=window.speechSynthesis; if (!ss) return; ss.cancel();
+    const u=new SpeechSynthesisUtterance(text); u.lang={ en:'en-US', es:'es-MX', zh:'zh-CN' }[state.lang]; u.rate=0.9; u.pitch=1.05;
+    const vs=ss.getVoices(), re=new RegExp('^'+state.lang,'i'), pref = state.lang==='en' ? ['Samantha','Aria','Jenny','Google US English','Zira','Ava','Allison'] : [];
+    u.voice = pref.map(n=>vs.find(x=>x.name.includes(n) && re.test(x.lang))).find(Boolean) || vs.find(x=>re.test(x.lang)) || null; ss.speak(u); }catch(e){}
+}
+try{ speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices(); }catch(e){}
+
+function speakView(){
+  const v=view();
+  if (v.kind==='part') speak(`${v.name}. ${v.does} ${L(UI.wrong).toLowerCase()}: ${v.wrong}.`);
+  else if (v.kind==='fault') speak(v.f ? `${L(v.f).name}. ${L(v.f).see}` : `${v.name}. ${L(UI.howFail)}`);
+  else if (v.kind==='text' || v.kind==='chart') speak(`${v.title}. ${v.text}`);
+  else if (v.kind==='review') speak(v.ans ? v.feedback : v.ctx);
+  else if (v.kind==='quiz') speak(v.prompt);
+  else if (v.kind==='result') speak(`${L(quizPass()?UI.pass:UI.fail)}. ${fillT(L(UI.score),{ c:state.quiz.pts, t:quizTotal(), p:PASS_PTS })}`);
+}
+
+
+/* ---------- Actions ---------- */
+function quizTotal(){ return QUIZ_FAULTS*2 + QUIZ_REVIEWS; }
+function quizPass(){ const q=state.quiz; return !!q && q.pts >= PASS_PTS; }
+function shuffle(a){ for (let i=a.length-1;i>0;i--){ const j=Math.random()*(i+1)|0; [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function newQuiz(){
+  const faults = shuffle(PARTS.map(p=>p.id)).slice(0, QUIZ_FAULTS).map(pid=>{ const fs=FAULTS[pid]; const f=fs[Math.random()*fs.length|0]; return { kind:'fault', part:pid, key:pid+'.'+f.id }; });
+  const revs = shuffle(REVIEW.slice()).slice(0, QUIZ_REVIEWS).map(cs=>({ kind:'review', cs }));
+  const list = []; for (let i=0;i<faults.length;i++){ list.push(faults[i]); if (revs[i]) list.push(revs[i]); }
+  state.quiz = { list, i:0, pts:0, phase:'run', picked:null, ans:null, feedback:'', ok:{}, t0:performance.now(), tEnd:0 }; state.errors=0;
+  startRound();
+}
+function startRound(){
+  const q=state.quiz, cur=q.list[q.i]; resetMachine(); state.sel=null; q.picked=null; q.ans=null; q.feedback=''; q.ok={};
+  if (cur.kind==='review'){ q.phase='review'; say(fillT(L(UI.aReview),{ i:q.i+1, t:q.list.length })); syncUI(); speakView(); return; }
+  q.phase='run'; MS.fault = cur.key;
+  say(fillT(L(UI.aRun),{ i:q.i+1, t:q.list.length }));
+  play(fullCycle(), ()=>{ if (state.quiz!==q) return; q.phase='inspect'; say(L(UI.aInspect)); syncUI(); speakView(); });
+  syncUI();
+}
+function decide(k){
+  if (!DECIDE[k]) return;
+  if (state.mode==='review'){ const r=state.rev; if (!r || r.ans || r.i>=r.list.length) return; r.ans=k; const cs=r.list[r.i]; if (k===cs.decision) r.correct++; else state.errors++; const v=view(); say(v.ok ? L(UI.right) : fillT(L(UI.wrongCall),{ d:L(DECIDE[cs.decision]) }), v.ok?'ok':'err'); syncUI(); speak(v.feedback); return; }
+  if (state.mode==='assess'){ const q=state.quiz; if (!q || q.phase!=='review') return; const cs=q.list[q.i].cs; q.ans=k; q.phase='answered'; const ok = k===cs.decision; if (ok) q.pts++; else state.errors++; q.ok={ part:ok, cause:ok }; const v=view(); say((ok ? L(UI.right) : fillT(L(UI.wrongCall),{ d:L(DECIDE[cs.decision]) }))+' '+L(UI.nextQ), ok?'ok':'err'); syncUI(); speak(v.feedback); }
+}
+function touchPart(id){
+  if (!id || !PART[id]) return;
+  if (state.mode==='assess'){
+    const q=state.quiz; if (!q || q.i>=q.list.length) return;
+    if (q.phase==='run'){ say(L(UI.aWait),'err'); return; }
+    if (q.phase!=='inspect' && q.phase!=='which') return;
+    q.picked=id; q.phase='which'; state.sel=id; say(L(UI.aWhich)); syncUI(); speakView(); return;
+  }
+  if (state.mode==='review') return;
+  state.sel = id; state.seen.add(id);
+  if (state.mode==='guided'){ const s=GUIDE[state.g]; state.peek = (s.kind==='part' && s.id===id) ? null : id; }
+  if (state.mode==='learn'){ say(state.seen.size===6 ? L(UI.allSeen) : L(UI.spi), state.seen.size===6 ? 'ok' : 'info'); }
+  if (state.mode==='fault'){ if (!MS.fault?.startsWith(id+'.')) say(L(UI.howFail)); }
+  syncUI(); speakView();
+}
+function chooseFault(key){
+  if (state.mode!=='fault') return;
+  if (key && !faultOf(key)) return;
+  resetMachine(); MS.fault = key || null; drawScreen();
+  if (key){ state.sel = key.split('.')[0]; say(fillT(L(UI.faultSet),{ f:L(faultOf(key)).name }),'err'); } else say(L(UI.normalSet),'ok');
+  syncUI(); speakView();
+}
+function answerFault(key){
+  const q=state.quiz; if (state.mode!=='assess' || !q || q.phase!=='which' || !faultOf(key)) return;
+  const cur=q.list[q.i], f=faultOf(cur.key), partOK = q.picked===cur.part, causeOK = key===cur.key;
+  q.ok = { part:partOK, cause:causeOK }; q.pts += (partOK?1:0) + (causeOK?1:0); if (!partOK || !causeOK) state.errors++;
+  const n = L(PART[cur.part]).name, fn = L(f).name;
+  q.feedback = partOK && causeOK ? fillT(L(UI.aOK),{ n, f:fn }) : partOK ? fillT(L(UI.aPartOK),{ f:fn }) : fillT(L(UI.aBad),{ n, f:fn });
+  q.phase='answered'; state.sel=cur.part;
+  say(q.feedback+' '+L(UI.nextQ), partOK && causeOK ? 'ok' : 'err'); syncUI(); speak(q.feedback);
+}
+function act_next(){
+  if (state.mode==='learn'){ const i = state.sel ? PARTS.findIndex(p=>p.id===state.sel) : -1; touchPart(PARTS[(i+1)%PARTS.length].id); return; }
+  if (state.mode==='guided'){ if (state.g < GUIDE.length-1){ state.g++; enterGuide(); } else { setMode('review'); } return; }
+  if (state.mode==='review'){ const r=state.rev; if (!r || !r.ans) return; r.i++; r.ans=null; if (r.i>=r.list.length) say(fillT(L(UI.revDone),{ c:r.correct, t:r.list.length }), r.correct===r.list.length?'ok':'info'); else say(''); syncUI(); speakView(); return; }
+  if (state.mode!=='assess') return;
+  const q=state.quiz; if (!q || q.phase!=='answered') return; q.i++;
+  if (q.i>=q.list.length){ q.tEnd=performance.now(); resetMachine(); state.sel=null; say(L(quizPass()?UI.pass:UI.fail), quizPass()?'ok':'err'); syncUI(); speakView(); return; }
+  startRound();
+}
+function enterGuide(){
+  resetMachine(); state.peek=null; const s=GUIDE[state.g];
+  state.sel = s.kind==='part' ? s.id : null; if (state.sel) state.seen.add(state.sel);
+  say('');
+  if (s.kind==='part') play(DEMO[s.id](), ()=>syncUI());
+  else if (s.run){ play(fullCycle()); }
+  syncUI(); speakView();
+}
+function act_run(){ if (anim){ say(L(UI.busy),'err'); return; } if (state.mode==='assess' || state.mode==='review') return; state.peek=null; MS.gx=HEAD_PARK.x; MS.gz=HEAD_PARK.z; play(fullCycle(), ()=>syncUI()); }
+function newReview(){ state.rev = { list:shuffle(REVIEW.slice()), i:0, ans:null, correct:0 }; }
+function setMode(m){ resetMachine(); state.mode = m ?? ({ learn:'guided', guided:'review', review:'fault', fault:'assess', assess:'learn' })[state.mode]; state.sel=null; state.peek=null; state.errors=0; state.quiz=null;
+  if (state.mode==='guided'){ state.g=0; syncStatic(); enterGuide(); return; }
+  if (state.mode==='assess'){ syncStatic(); say(L(UI.startQuiz)); newQuiz(); speak(L(UI.startQuiz)); return; }
+  if (state.mode==='review'){ newReview(); say(L(UI.reviewX)); syncStatic(); syncUI(); speak(L(UI.reviewX)); return; }
+  say(state.mode==='fault' ? L(UI.faultPickX) : ''); syncStatic(); syncUI(); speakView(); }
+function act_restart(){ if (state.mode==='assess'){ newQuiz(); } else if (state.mode==='guided'){ state.g=0; enterGuide(); } else if (state.mode==='review'){ newReview(); state.errors=0; say(L(UI.reviewX)); syncUI(); } else { resetMachine(); state.sel=null; if (state.mode==='learn') state.seen.clear(); say(''); syncUI(); } }
+function act_lang(l){ state.lang = l ?? ({ en:'es', es:'zh', zh:'en' })[state.lang]; document.documentElement.lang = state.lang==='zh' ? 'zh-Hans' : state.lang;
+  const q=state.quiz; if (q?.phase==='answered' && q.list[q.i]?.kind==='fault'){ const cur=q.list[q.i], n=L(PART[cur.part]).name, fn=L(faultOf(cur.key)).name; q.feedback = q.ok.part && q.ok.cause ? fillT(L(UI.aOK),{ n, f:fn }) : q.ok.part ? fillT(L(UI.aPartOK),{ f:fn }) : fillT(L(UI.aBad),{ n, f:fn }); }
+  for (const k in ZCACHE) delete ZCACHE[k];
+  state.msg.text=''; syncStatic(); syncUI(); speakView(); }
+const act = { next:act_next, run:act_run, mode:()=>setMode(), restart:act_restart, lang:()=>act_lang(), place:()=>{ state.calibrating=!state.calibrating; calRing.visible=false; say(state.calibrating ? L(xrMode==='immersive-ar'?UI.placeAR:UI.placeVR) : L(UI.placeOff)); }, come:()=>signToMe(), exit:()=>{ const now=performance.now(); if (exitArm && now-exitArm<4000){ exitArm=0; renderer.xr.getSession()?.end(); return; } exitArm=now; say(L(UI.exitQ)); drawButton('exit'); setTimeout(()=>{ try{ drawButton('exit'); }catch(e){} },4100); } };
+function runBtn(a){ if (!BTN[a]?.enabled && a!=='exit' && a!=='lang' && a!=='mode' && a!=='restart'){ if (a==='run') say(state.mode==='assess' ? L(UI.aWait) : L(UI.busy),'err'); return; } act[a]?.(); }
+function boardTouch(point){ if (!boardOutReady()) return; const p = board.worldToLocal(point.clone()); loupeOnBoard(p.x*1000, -p.z*1000); syncUI(); }
+let loupeDrawAt = 0; const _lp = new THREE.Vector3();
+function moveLoupe(C){
+  rayFrom(C.c); _lp.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, LOUPE.dist); machine.worldToLocal(_lp);
+  const dx = _lp.x - board.position.x, dz = _lp.z - board.position.z, over = boardOutReady() && Math.abs(dx) < BW/2 && Math.abs(dz) < BD/2 && _lp.y - board.position.y < 0.25 && _lp.y > board.position.y - 0.05;
+  if (over){ _lp.y = board.position.y + PCB_T + 0.035; loupe.position.copy(_lp); const mx=dx*1000, my=-dz*1000, now=performance.now();
+    if ((!LOUPE.on || Math.hypot(mx-LOUPE.cx, my-LOUPE.cy) > 0.3) && now-loupeDrawAt > 70){ loupeDrawAt=now; loupeOnBoard(mx, my); } }
+  else { loupe.position.copy(_lp); if (LOUPE.on){ LOUPE.on=false; drawLoupeIdle(); drawZoomCopies(); } }
+}
+function grabLoupe(C, point){ C.c.updateMatrixWorld(); const o=new THREE.Vector3().setFromMatrixPosition(C.c.matrixWorld); LOUPE.holder=C; LOUPE.dist=o.distanceTo(point); }
+function dropLoupe(C){ if (LOUPE.holder!==C) return; LOUPE.holder=null; if (!LOUPE.on) loupeHome(); }
+
+$('bNext').onclick=()=>act.next(); $('bRun').onclick=()=>act.run(); $('bRestart').onclick=()=>act.restart();
+for (const m of MODES) $(MODE_ID[m]).onclick=()=>setMode(m);
+$('lEn').onclick=()=>act_lang('en'); $('lEs').onclick=()=>act_lang('es'); $('lZh').onclick=()=>act_lang('zh');
+function closeWelcome(voice){ $('welcome').hidden=true; audio(); state.voice=!!voice; if (!state.welcomed){ state.welcomed=true; speak(L(UI.welcome)); } }
+$('wStart').onclick=()=>closeWelcome(true); $('wQuiet').onclick=()=>closeWelcome(false);
+
+
+/* ---------- Picking ---------- */
+const raycaster = new THREE.Raycaster(); raycaster.near = 0.01; raycaster.far = 8;
+function shown(o){ for (let p=o; p; p=p.parent) if (!p.visible && !(p.userData.kind==='part' && p===o)) return false; return true; }
+function hits(){ raycaster.camera = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; return raycaster.intersectObjects(pickables, false).filter(h=>{ const u=h.object.userData; if (u.kind==='btn') return shown(h.object); if (u.badge) return shown(h.object); if (u.kind==='part') return !u.off && shown(h.object.parent); return shown(h.object); }); }
+// badges are drawn on top of everything, so a badge under the pointer wins over what is in front of it
+function firstTag(hs){ const h=hs.find(x=>x.object.userData.badge && x.distance<hs[0].distance+1.5) || hs[0]; if (!h) return null; return { ...h.object.userData, point:h.point, dist:h.distance, uv:h.uv }; }
+const ndc = new THREE.Vector2(); let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e=>{ if (e.button===0) downAt={ x:e.clientX, y:e.clientY }; });
+renderer.domElement.addEventListener('pointerup', e=>{ if (e.button!==0 || !downAt) return; const moved=Math.hypot(e.clientX-downAt.x, e.clientY-downAt.y); downAt=null; if (moved>6) return; setNDC(e); const t=firstTag(hits()); if (t?.kind==='part') touchPart(t.id); else if (t?.kind==='btn') runBtn(t.action); else if (t?.kind==='board') boardTouch(t.point); else if (t?.kind==='loupe' && boardOutReady()){ const rg=DEF_REGION[pasteType]||DEF_REGION.good; loupeOnBoard(rg[0],rg[1]); syncUI(); } });
+renderer.domElement.addEventListener('pointermove', e=>{ if (renderer.xr.isPresenting) return; setNDC(e); const t=firstTag(hits()); const h = t?.kind==='part' ? t.id : null; if (h!==state.hover){ state.hover=h; } renderer.domElement.style.cursor = t ? 'pointer' : 'default'; });
+function setNDC(e){ const r=renderer.domElement.getBoundingClientRect(); ndc.set(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1); raycaster.setFromCamera(ndc, camera); }
+
+/* ---------- XR controllers and hands ---------- */
+const ctrls = []; const tmpM = new THREE.Matrix4();
+function rayFrom(c){ tmpM.identity().extractRotation(c.matrixWorld); raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld); raycaster.ray.direction.set(0,0,-1).applyMatrix4(tmpM); }
+for (let i=0;i<2;i++){
+  const c = renderer.xr.getController(i);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V3(0,0,0), V3(0,0,-1)]), new THREE.LineBasicMaterial({ color:0xf2b134, transparent:true, opacity:0.8 }));
+  line.scale.z = 1.5; c.add(line);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.006,12,8), new THREE.MeshBasicMaterial({ color:0xf2b134 })); dot.visible=false; scene.add(dot);
+  const C = { c, line, dot, tag:null, isHand:false, idx:i, on:false };
+  c.addEventListener('connected', e=>{ C.isHand=!!e.data?.hand; C.on=true; drawPanel(); });
+  c.addEventListener('disconnected', ()=>{ C.isHand=false; C.on=false; drawPanel(); });
+  c.addEventListener('selectstart', ()=>onSelectStart(C));
+  c.addEventListener('selectend', ()=>onSelectEnd(C));
+  scene.add(c); ctrls.push(C);
+}
+const handFactory = new XRHandModelFactory();
+const HAND_JOINTS = ['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip','index-finger-metacarpal','index-finger-phalanx-proximal','index-finger-phalanx-intermediate','index-finger-phalanx-distal','index-finger-tip','middle-finger-metacarpal','middle-finger-phalanx-proximal','middle-finger-phalanx-intermediate','middle-finger-phalanx-distal','middle-finger-tip','ring-finger-metacarpal','ring-finger-phalanx-proximal','ring-finger-phalanx-intermediate','ring-finger-phalanx-distal','ring-finger-tip','pinky-finger-metacarpal','pinky-finger-phalanx-proximal','pinky-finger-phalanx-intermediate','pinky-finger-phalanx-distal','pinky-finger-tip'];
+const _dotGeo = new THREE.SphereGeometry(1,10,8), _dotMat = new THREE.MeshBasicMaterial({ color:0xf4e6da, transparent:true, opacity:0.9 }), _tipMat = new THREE.MeshBasicMaterial({ color:0xffd27a, depthTest:false });
+const HANDS = [], HAND_DOTS = [];
+for (let i=0;i<2;i++){
+  const h = renderer.xr.getHand(i);
+  const model = handFactory.createHandModel(h, 'mesh'); h.add(model); scene.add(h);
+  const H = { h, model, active:false, lastPoke:{} };
+  h.addEventListener('connected', ()=>{ H.active=true; }); h.addEventListener('disconnected', ()=>{ H.active=false; });
+  HANDS.push(H);
+}
+function updateHandDots(){
+  HANDS.forEach((H,k)=>{
+    if (!HAND_DOTS[k]) HAND_DOTS[k] = HAND_JOINTS.map(n=>{ const tip = n==='index-finger-tip' || n==='thumb-tip'; const m=new THREE.Mesh(_dotGeo, tip?_tipMat:_dotMat); m.scale.setScalar(tip?0.0065:0.0045); if (tip) m.renderOrder=12; m.raycast=()=>{}; m.visible=false; scene.add(m); return m; });
+    const on = H.active && renderer.xr.isPresenting;
+    HAND_JOINTS.forEach((n,i)=>{ const j = on && H.h.joints && H.h.joints[n]; const m=HAND_DOTS[k][i]; if (j && j.visible){ j.getWorldPosition(m.position); m.visible=true; } else m.visible=false; });
+  });
+}
+// poke a sign button with the index fingertip
+const _tip = new THREE.Vector3(), _loc = new THREE.Vector3();
+function pokeButtons(){
+  const now = performance.now();
+  for (const H of HANDS){
+    const j = H.active && H.h.joints?.['index-finger-tip']; if (!j || !j.visible) continue;
+    j.getWorldPosition(_tip);
+    for (const [a,b] of Object.entries(BTN)){
+      if (!b.mesh.visible) continue;
+      _loc.copy(_tip); b.mesh.worldToLocal(_loc);
+      const s = b.mesh.scale.x, inside = Math.abs(_loc.x) < 0.06 && Math.abs(_loc.y) < 0.0205 && Math.abs(_loc.z*s) < 0.012;
+      if (inside && !H.lastPoke[a]){ H.lastPoke[a] = now; runBtn(a); }
+      else if (!inside && H.lastPoke[a] && now - H.lastPoke[a] > 500 && Math.abs(_loc.z*s) > 0.03) H.lastPoke[a] = 0;
+    }
+  }
+}
+
+/* ---------- Placing the printer on the floor ---------- */
+const calRing = new THREE.Group(); calRing.visible=false; scene.add(calRing);
+const calMat = new THREE.MeshBasicMaterial({ color:0x47c08a, side:THREE.DoubleSide, transparent:true, opacity:0.85, depthTest:false });
+const calLineMat = new THREE.LineBasicMaterial({ color:0x47c08a, transparent:true, opacity:0.9, depthTest:false });
+{ const rg = new THREE.Mesh(new THREE.RingGeometry(0.09,0.12,40), calMat); rg.rotation.x=-Math.PI/2; rg.renderOrder=40; calRing.add(rg);
+  const pts = [[-MW/2,-MD/2],[MW/2,-MD/2],[MW/2,MD/2],[-MW/2,MD/2]].map(([x,z])=>V3(x,0.003,z));
+  const lp = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), calLineMat); lp.renderOrder=40; calRing.add(lp);
+  const front = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V3(-0.3,0.003,MD/2+0.15),V3(0,0.003,MD/2+0.35),V3(0.3,0.003,MD/2+0.15)]), calLineMat); calRing.add(front); }
+const _UP = V3(0,1,0);
+const _hd = new THREE.Vector3();
+function headPos(){ (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(_hd); return _hd; }
+function floorPoint(C){ rayFrom(C.c); const o=raycaster.ray.origin, d=raycaster.ray.direction; if (d.y > -0.05) return null; const t=-o.y/d.y; if (t>12) return null; return o.clone().addScaledVector(d,t); }
+function placeOK(p){ const h=headPos(); return Math.hypot(p.x-h.x, p.z-h.z) > 1.0; }
+function yawTo(p){ const h=headPos(); return Math.atan2(h.x-p.x, h.z-p.z); }
+function showCal(p){ calRing.visible=true; calRing.position.copy(p); calRing.rotation.set(0,yawTo(p),0); const ok=placeOK(p); calMat.color.set(ok?0x47c08a:0xf07161); calLineMat.color.set(ok?0x47c08a:0xf07161); }
+function placeAt(p){ station.position.set(p.x, 0, p.z); station.quaternion.setFromAxisAngle(_UP, yawTo(p)); station.updateMatrixWorld(true);
+  try{ stationAnchor?.delete?.(); }catch(e){} stationAnchor=null; state.wantAnchor = xrMode==='immersive-ar'; state.calibrating=false; calRing.visible=false; say(L(UI.placed),'ok'); }
+
+/* ---------- Sign moving ---------- */
+let rigGrab = null, rigTurning=false; const _rw = new THREE.Vector3();
+function faceUser(k=1){
+  rig.getWorldPosition(_rw); const h=headPos(); station.updateMatrixWorld();
+  const yawW=Math.atan2(h.x-_rw.x, h.z-_rw.z), sq=new THREE.Euler().setFromQuaternion(station.getWorldQuaternion(new THREE.Quaternion()),'YXZ').y;
+  let d=(yawW-sq)-rig.rotation.y; d=Math.atan2(Math.sin(d),Math.cos(d));
+  if (k>=1){ rig.rotation.y += d; rigTurning=false; return; }
+  if (!rigTurning && Math.abs(d) > 0.52) rigTurning=true;
+  if (rigTurning){ rig.rotation.y += d*k; if (Math.abs(d) < 0.03) rigTurning=false; }
+}
+function startRigMove(C, point){ state.rigHolder=C; rig.getWorldPosition(_rw); const o=new THREE.Vector3().setFromMatrixPosition(C.c.matrixWorld); rigGrab={ off:_rw.clone().sub(point), dist:o.distanceTo(point) }; say(L(UI.signMove)); }
+function moveRig(C){ if (!rigGrab) return; rayFrom(C.c); const p=raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, rigGrab.dist).add(rigGrab.off); p.y = Math.max(0, Math.min(p.y, 1.2)); const loc=station.worldToLocal(p); loc.y=0; rig.position.copy(loc); faceUser(1); }
+function endRigMove(){ state.rigHolder=null; rigGrab=null; say(L(UI.signPlaced),'ok'); }
+function signToMe(){
+  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  const h=headPos().clone(), f=V3(0,0,-1).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion())); f.y=0; if (f.lengthSq()<1e-6) f.set(0,0,-1); f.normalize();
+  const target=h.addScaledVector(f,0.75); const loc=station.worldToLocal(target); loc.y=0; rig.position.copy(loc); faceUser(1); say(L(UI.signMoved),'ok');
+}
+
+function onSelectStart(C){
+  C.c.updateMatrixWorld();
+  if (state.calibrating){ rayFrom(C.c); const bt=firstTag(hits()); if (bt?.kind==='btn'){ runBtn(bt.action); return; } const p=floorPoint(C); if (!p) return; if (!placeOK(p)){ say(L(UI.tooClose),'err'); return; } placeAt(p); return; }
+  rayFrom(C.c); const t=firstTag(hits()); if (!t) return;
+  if (t.kind==='btn') runBtn(t.action);
+  else if (t.kind==='panel'){ const i=hotAt(t.uv); if (i>=0) PANEL_HOT[i].run(); }
+  else if (t.kind==='rig') startRigMove(C, t.point);
+  else if (t.kind==='part') touchPart(t.id);
+  else if (t.kind==='board') boardTouch(t.point);
+  else if (t.kind==='loupe') grabLoupe(C, t.point);
+}
+function onSelectEnd(C){ if (state.rigHolder===C) endRigMove(); dropLoupe(C); }
+function updateXR(){
+  let hov = null;
+  for (const C of ctrls){
+    C.c.updateMatrixWorld();
+    if (state.rigHolder===C){ moveRig(C); C.line.visible=false; C.dot.visible=false; continue; }
+    if (state.calibrating && C.on){ const p=floorPoint(C); if (p) showCal(p); }
+    rayFrom(C.c); const hs=hits(); const tag=firstTag(hs); C.tag=tag;
+    if (C.isHand){ const v=!!tag; C.line.visible=v; C.dot.visible=v; if (v){ C.line.scale.z=tag.dist; C.dot.position.copy(hs[0].point); } }
+    else { C.line.visible=true; C.line.scale.z = tag ? tag.dist : 1.5; C.dot.visible=!!tag; if (tag) C.dot.position.copy(hs[0].point); }
+    if (tag?.kind==='part') hov = tag.id;
+  }
+  state.hover = hov;
+  { const pc = ctrls.find(C=>C.tag?.kind==='panel'); const hi = pc ? hotAt(pc.tag.uv) : -1; if (hi!==PANEL_HOVER){ PANEL_HOVER=hi; drawPanel(); } }
+  for (const [k,b] of Object.entries(BTN)){ const h = ctrls.some(C=>C.tag?.kind==='btn' && C.tag.action===k); if (b.hover!==h){ b.hover=h; drawButton(k); } }
+  pokeButtons(); updateHandDots();
+}
+
+/* ---------- XR session ---------- */
+let xrMode=null, stationAnchor=null, anchorBusy=false;
+function anchorStation(frame, ref){ state.wantAnchor=false; if (!frame?.createAnchor || anchorBusy) return;
+  try{ anchorBusy=true; station.updateMatrixWorld(true); const p=station.position, q=station.quaternion;
+    Promise.resolve(frame.createAnchor(new XRRigidTransform({x:p.x,y:p.y,z:p.z},{x:q.x,y:q.y,z:q.z,w:q.w}), ref)).then(a=>{ try{ stationAnchor?.delete?.(); }catch(e){} stationAnchor=a||null; }).catch(()=>{}).finally(()=>{ anchorBusy=false; }); }catch(e){ anchorBusy=false; } }
+function followAnchor(frame, ref){ try{ if (!stationAnchor || !frame?.trackedAnchors?.has(stationAnchor)) return; const pose=frame.getPose(stationAnchor.anchorSpace, ref); if (!pose) return; const t=pose.transform; station.position.set(t.position.x,t.position.y,t.position.z); station.quaternion.set(t.orientation.x,t.orientation.y,t.orientation.z,t.orientation.w); }catch(e){} }
+async function enterXR(mode){
+  if (!navigator.xr) return;
+  const ar0 = mode==='immersive-ar'; let req;
+  try{ req = navigator.xr.requestSession(mode, { optionalFeatures: ar0 ? ['local-floor','hand-tracking','anchors'] : ['local-floor','hand-tracking'] }); }catch(e){ req = Promise.reject(e); }
+  audio(); $('welcome').hidden=true; if (!state.welcomed){ state.welcomed=true; state.voice=true; speak(L(UI.welcome)); }
+  try{
+    let session; try{ session = await req; }catch(e1){ session = await navigator.xr.requestSession(mode, { optionalFeatures:['local-floor'] }); }
+    try{ renderer.xr.setReferenceSpaceType('local-floor'); await renderer.xr.setSession(session); }catch(e2){ renderer.xr.setReferenceSpaceType('local'); await renderer.xr.setSession(session); }
+    xrMode = mode; const ar = mode==='immersive-ar';
+    scene.background = ar ? null : BG; renderer.setClearAlpha(ar ? 0 : 1); room.visible = !ar;
+    if (ar){ state.calibrating=true; say(L(UI.placeAR)); } else { station.position.set(0,0,STATION_Z); station.quaternion.identity(); }
+    session.addEventListener('end', ()=>{ xrMode=null; try{ stationAnchor?.delete?.(); }catch(e){} stationAnchor=null; state.wantAnchor=false; state.calibrating=false; calRing.visible=false; scene.background=BG; renderer.setClearAlpha(1); room.visible=true; station.position.set(0,0,STATION_Z); station.quaternion.identity(); rig.position.copy(RIG_HOME.p); rig.rotation.y=RIG_HOME.ry; ctrls.forEach(C=>C.dot.visible=false); syncUI(); });
+    syncUI();
+  }catch(err){ $('xrNote').hidden=false; $('xrNote').textContent=L(UI.xrFail); say(L(UI.xrFail),'err'); }
+}
+$('bVR').onclick=()=>enterXR('immersive-vr'); $('bAR').onclick=()=>enterXR('immersive-ar');
+(async()=>{ let vr=false, ar=false; try{ if (navigator.xr){ vr=await navigator.xr.isSessionSupported('immersive-vr'); ar=await navigator.xr.isSessionSupported('immersive-ar'); } }catch(e){}
+  $('bVR').disabled=!vr; $('bAR').disabled=!ar; const n=$('xrNote'); if (vr||ar) n.hidden=true; else { n.dataset.k='noXR'; n.textContent=L(UI.noXR); } })();
+
+/* ---------- Loop ---------- */
+let lastSec = -1;
+function fitView(){ camera.aspect=innerWidth/innerHeight; const wide=innerWidth>=760; const sx = wide ? Math.round((Math.min(400,innerWidth-32)+32)/2) : 0, sy = wide ? 0 : Math.round(innerHeight*0.22);
+  camera.setViewOffset(innerWidth, innerHeight, -sx, -sy, innerWidth, innerHeight); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); }
+addEventListener('resize', fitView); fitView();
+function frameStep(t){
+  const now = performance.now();
+  tickAnim(now); applyMachine(now);
+  const xr = renderer.xr.isPresenting;
+  rig.visible = xr;
+  if (xr){ const fr=renderer.xr.getFrame(), ref=renderer.xr.getReferenceSpace(); if (state.wantAnchor) anchorStation(fr, ref); followAnchor(fr, ref); updateXR(); if (!state.rigHolder) faceUser(0.06); }
+  else { controls.update(); calRing.visible=false; }
+  applyHighlights(t);
+  const sec = Math.floor(now/1000);
+  if (sec!==lastSec){ lastSec=sec; if (state.mode==='assess'){ $('tTime').textContent=fmt(elapsed()); drawPanel(); } }
+}
+const PERF = { n:0, sum:0, max:0 };
+renderer.setAnimationLoop((t)=>{ const t0=performance.now(); try{ frameStep(t); }catch(e){ console.error(e); if (!frameStep.warned){ frameStep.warned=true; say('Error: '+(e?.message||e),'err'); } } renderer.render(scene, camera); const dt=performance.now()-t0; PERF.n++; PERF.sum+=dt; PERF.max=Math.max(PERF.max,dt); });
+
+syncStatic(); syncUI(); drawScreen();
+drawPcim();
+window.__trainer = { SPEED, get MS(){ return MS; }, badges, LOUPE, loupeOnBoard, boardTouch, chooseFault, answerFault, decide, PANEL_HOT:()=>PANEL_HOT, hotAt, FAULTS, REVIEW, get pasteType(){ return pasteType; }, loupeCanvas, moveLoupe, grabLoupe, dropLoupe, board, loupe, boardOutReady, state, act, setMode, touchPart, PARTS, PART_HITS, pickables, camera, controls, station, machine, renderer, scene, anim:()=>anim, BTN, runBtn, view, drawPanel, panelCanvas, screenCanvas, pcimCanvas, frameErr:()=>!!frameStep.warned, PERF, placeAt, onSelectStart, firstTag, hits, raycaster, THREE, resetMachine, GUIDE, quizPass };
+
+
+</script>
+</body></html>
