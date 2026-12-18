@@ -1501,8 +1501,18 @@ const ESD_JACK = new THREE.Vector3(-0.285, 1.0, 0.462);
 // ---------- Helios cable cartridges: four vertical units at the rear, between the manifolds, covering the compute and switch trays ----------
 const CCART = [];
 {
-  const ccTex = canvasTex(160, 900, (x, w, h) => { x.fillStyle = '#9ea3a8'; x.fillRect(0, 0, w, h); }); photoInto(ccTex, 'hCC', (x, w, h, i) => x.drawImage(i, 0, 0, w, h));
-  const ccMat = new THREE.MeshStandardMaterial({ map: ccTex, roughness: 0.6, metalness: 0.15, emissive: '#ffffff', emissiveMap: ccTex, emissiveIntensity: 0.25 });
+  const ccTex = canvasTex(256, 2048, (x, w, h) => { // drawn like the real cartridge: perforated silver sheet, sections with slot pulls, black tabs on one edge, two carry handles
+    const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#9da2a8'); g.addColorStop(0.5, '#c9cdd2'); g.addColorStop(1, '#a3a8ae'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    const N = 14, sh = h / N;
+    for (let k = 0; k < N; k++) { const y0 = k * sh;
+      x.fillStyle = 'rgba(40,44,50,0.55)'; for (let yy = y0 + 14; yy < y0 + sh - 10; yy += 7) for (let xx = 14 + ((yy / 7) % 2) * 3.5; xx < w - 30; xx += 7) { x.beginPath(); x.arc(xx, yy, 1.8, 0, 7); x.fill(); }
+      x.fillStyle = '#7d838a'; x.fillRect(0, y0, w, 3); x.fillStyle = '#e4e7ea'; x.fillRect(0, y0 + 3, w, 2);
+      x.fillStyle = '#e9ecef'; x.fillRect(60, y0 + sh * 0.5 - 4, w - 120, 8); x.fillStyle = '#6a7078'; x.fillRect(60, y0 + sh * 0.5 + 4, w - 120, 2);
+      x.fillStyle = '#16181b'; x.fillRect(w - 22, y0 + sh * 0.5 - 12, 16, 24); }
+    [0.36, 0.64].forEach(f => { const y = h * f; x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(42, y - 14, w - 84, 30); x.fillStyle = '#d9dde1'; x.fillRect(36, y - 18, w - 72, 26); x.fillStyle = '#8b9198'; x.fillRect(36, y + 4, w - 72, 4);
+      x.fillStyle = '#b4b9be'; x.fillRect(36, y - 40, 14, 48); x.fillRect(w - 50, y - 40, 14, 48); });
+    x.strokeStyle = '#5d636a'; x.lineWidth = 4; x.strokeRect(2, 2, w - 4, h - 4); });
+  const ccMat = new THREE.MeshStandardMaterial({ map: ccTex, roughness: 0.6, metalness: 0.15, emissive: '#ffffff', emissiveMap: ccTex, emissiveIntensity: 0.18 });
   const top = SLOTS.filter(s => s.kind === 'compute' && !s.fullOnly), y0 = Math.min(...top.map(s => s.y - s.hgt / 2)), y1 = Math.max(...top.map(s => s.y + s.hgt / 2));
   const CW = 0.088, CZ = RK.REAR + 0.07, CD = 0.07, ccSide = new THREE.MeshStandardMaterial({ color: '#b9bdc2', roughness: 0.45, metalness: 0.55 });
   const latch = new THREE.MeshStandardMaterial({ color: '#2f8fe0', roughness: 0.4 }), bk = new THREE.MeshStandardMaterial({ color: '#141518', roughness: 0.8 });
