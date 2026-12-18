@@ -1499,7 +1499,7 @@ function unitMesh(w, h, d, tex) {
 }
 const ESD_JACK = new THREE.Vector3(-0.285, 1.0, 0.462);
 // ---------- Helios cable cartridges: four vertical units at the rear, between the manifolds, covering the compute and switch trays ----------
-const CCART = [];
+const CCART = [], CCG = [], XBG = [], LTG = {}, CCK = {};
 {
   const ccTex = canvasTex(256, 2048, (x, w, h) => { // drawn like the real cartridge: perforated silver sheet, sections with slot pulls, black tabs on one edge, two carry handles
     const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#9da2a8'); g.addColorStop(0.5, '#c9cdd2'); g.addColorStop(1, '#a3a8ae'); x.fillStyle = g; x.fillRect(0, 0, w, h);
@@ -1516,18 +1516,27 @@ const CCART = [];
   const top = SLOTS.filter(s => s.kind === 'compute' && !s.fullOnly), y0 = Math.min(...top.map(s => s.y - s.hgt / 2)), y1 = Math.max(...top.map(s => s.y + s.hgt / 2));
   const CW = 0.088, CZ = RK.REAR + 0.07, CD = 0.07, ccSide = new THREE.MeshStandardMaterial({ color: '#b9bdc2', roughness: 0.45, metalness: 0.55 });
   const latch = new THREE.MeshStandardMaterial({ color: '#2f8fe0', roughness: 0.4 }), bk = new THREE.MeshStandardMaterial({ color: '#141518', roughness: 0.8 });
+  const span = 4 * CW + 0.03, H = y1 - y0;
+  Object.assign(CCK, { CW, CZ, CD, y0, y1, H, span, side: ccSide, latch, bk });
+  // each cartridge is a group (it moves as one in level 4 and when it is replaced in level 5): body, blue latches, label, lift ring, dust cover on the tray side
   [-1.5, -0.5, 0.5, 1.5].map(k => k * (CW + 0.006)).forEach((cx, n) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(CW, y1 - y0, CD), [ccSide, ccSide, ccSide, ccSide, ccSide, ccMat]);
-    m.position.set(cx, (y0 + y1) / 2, CZ); m.userData.noBake = true; rackRoot.add(m); CCART.push(m);
-    const lb = mkLabel(0.05, 0.018, 160, 'CC' + (n + 1), { bg: '#ffd400' }); lb.rotation.y = Math.PI; lb.position.set(cx, y1 + 0.014, CZ - CD / 2 - 0.003); rackRoot.add(lb);
-    [y0 + 0.03, (y0 + y1) / 2 + 0.25, (y0 + y1) / 2 - 0.25, y1 - 0.03].forEach(y => [-0.022, 0.022].forEach(dx => { const l = box(0.03, 0.009, 0.012, latch); l.position.set(cx + dx, y, CZ - CD / 2 - 0.022); l.raycast = () => { }; rackRoot.add(l); }));
+    const g = new THREE.Group(); g.position.set(cx, (y0 + y1) / 2, CZ); rackRoot.add(g);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(CW, H, CD), [ccSide, ccSide, ccSide, ccSide, ccSide, ccMat]); m.userData.noBake = true; g.add(m); CCART.push(m);
+    const lb = mkLabel(0.05, 0.018, 160, 'CC' + (n + 1), { bg: '#ffd400' }); lb.rotation.y = Math.PI; lb.position.set(0, H / 2 + 0.014, -CD / 2 - 0.003); g.add(lb);
+    [-H / 2 + 0.03, 0.25, -0.25, H / 2 - 0.03].forEach(y => [-0.022, 0.022].forEach(dx => { const l = box(0.03, 0.009, 0.012, latch); l.position.set(dx, y, -CD / 2 - 0.022); l.raycast = () => { }; g.add(l); }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.004, 8, 20), new THREE.MeshStandardMaterial({ color: '#f2c12e', roughness: 0.4, metalness: 0.5 })); ring.position.set(0, H / 2 + 0.02, 0); g.add(ring);
+    const cov = box(CW - 0.01, H - 0.04, 0.004, new THREE.MeshStandardMaterial({ color: '#f5d10a', roughness: 0.7 })); cov.position.set(0, 0, CD / 2 + 0.003); cov.visible = false; g.add(cov);
+    CCG.push({ g, cx, n, body: m, ring, cov, bay: g.position.clone() });
   });
   // three cross bars over the cartridges (top, middle, bottom) and the leak detection tray under them
-  const span = 4 * CW + 0.03;
-  [y1 + 0.03, (y0 + y1) / 2, y0 - 0.03].forEach(y => { const cb = box(span, 0.03, 0.012, ccSide); cb.position.set(0, y, CZ - CD / 2 - 0.012); cb.raycast = () => { }; rackRoot.add(cb);
-    for (let i = 0; i < 4; i++) { const s = box(0.05, 0.012, 0.004, bk); s.position.set((i - 1.5) * (CW + 0.006), y, CZ - CD / 2 - 0.019); s.raycast = () => { }; rackRoot.add(s); } });
-  const lt = box(span + 0.04, 0.025, 0.12, ccSide); lt.position.set(0, y0 - 0.07, CZ + 0.01); lt.raycast = () => { }; rackRoot.add(lt);
-  const ll = mkLabel(0.11, 0.016, 260, 'LEAK DETECT', { bg: '#ffd400' }); ll.rotation.y = Math.PI; ll.position.set(0, y0 - 0.07, CZ - 0.052); rackRoot.add(ll);
+  [y1 + 0.03, (y0 + y1) / 2, y0 - 0.03].forEach((y, j) => { const g = new THREE.Group(); g.position.set(0, y, CZ - CD / 2 - 0.012); rackRoot.add(g);
+    const cb = box(span, 0.03, 0.012, ccSide); cb.raycast = () => { }; g.add(cb);
+    for (let i = 0; i < 4; i++) { const s = box(0.05, 0.012, 0.004, bk); s.position.set((i - 1.5) * (CW + 0.006), 0, -0.007); s.raycast = () => { }; g.add(s); }
+    XBG.push({ g, j, bay: g.position.clone() }); });
+  { const g = new THREE.Group(); g.position.set(0, y0 - 0.07, CZ + 0.01); rackRoot.add(g);
+    const lt = box(span + 0.04, 0.025, 0.12, ccSide); lt.raycast = () => { }; g.add(lt);
+    const ll = mkLabel(0.11, 0.016, 260, 'LEAK DETECT', { bg: '#ffd400' }); ll.rotation.y = Math.PI; ll.position.set(0, 0, -0.062); g.add(ll);
+    LTG.g = g; LTG.bay = g.position.clone(); }
   // black cable bundles: above the cartridges (management and power trays) and below them (bottom power shelf), running to the side channels
   const cg = [], tubeL = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), false, 'centripetal'), 16, r, 6, false);
   [[y1 + 0.06, 1], [y0 - 0.1, -1]].forEach(([yb, dir]) => { for (let i = 0; i < 22; i++) { const x0 = -0.19 + i * 0.018, side = x0 < 0 ? -1 : 1, z = CZ - 0.01 + (i % 3) * 0.012;
@@ -2072,6 +2081,7 @@ function canTake(o, inp) {
   if (u.slackKnob) { const pu = u.owner.userData; return pu.state === 'latched' && pu.slack === 'hanging'; }
   if (u.tieBin) return !inp.held && TIEP.some(t => !t.userData.heldBy);
   if (u.panelHandle) return true;
+  if (u.act) return !inp.held && visUp(o) && !!(!u.act.can || u.act.can());
   if (u.pedal) return !inp.held && o.visible && o.parent && o.parent.visible;
   if (u.liftHandle) return S.full;
   if (u.loadKnob) return loadDragOn() && loadPost.visible;
@@ -2163,7 +2173,7 @@ function surfDist(o, p) {
 }
 function candidate(inp) {
   const p = inp.pinch, R = grabR(inp); let best = null, bd = 1e9;
-  for (const o of [driver, strap, cart.userData.tieBin, ...plugs, ...plugs.map(p => p.userData.knob).filter(Boolean), ...handles, ...SCREWBINS, ...(S.full ? [...HOOKS, ...KITS, ...BHOOKS, liftHandle, brakeLever, loadKnob] : []), ...STANDS.map(g => g.userData.mv.proxy), ...PEDALS]) {
+  for (const o of [driver, strap, cart.userData.tieBin, ...ACTS, ...plugs, ...plugs.map(p => p.userData.knob).filter(Boolean), ...handles, ...SCREWBINS, ...(S.full ? [...HOOKS, ...KITS, ...BHOOKS, liftHandle, brakeLever, loadKnob] : []), ...STANDS.map(g => g.userData.mv.proxy), ...PEDALS]) {
     if (!canTake(o, inp)) continue;
     const d = surfDist(o, p);
     if (d <= R && d < bd) { bd = d; best = o; }
@@ -2232,6 +2242,7 @@ function pinchStart(inp) {
   const c = inp.cand && canTakeAny(inp.cand, inp) && candDist(inp.cand, inp.pinch) < keepR(inp) ? inp.cand : candidate(inp);
   if (c) {
     if (c.userData.sled) { sledGrab(c, inp); return; }
+    if (c.userData.plug && S.module && S.module.toolHit && S.module.toolHit(c, inp)) return;
     if (c.userData.plug && c.userData.state === 'latched') { startTug(c, inp); return; }
     takeSmall(c, inp); return;
   }
@@ -2248,6 +2259,8 @@ function pinchEnd(inp) {
 }
 function takeSmall(o, inp) {
   const u = o.userData;
+  if (u.act) { touchPart(); u.act.run(inp); mainP.dirty = sideP.dirty = true; return; }
+  if (u.plug && S.module && S.module.toolHit && S.module.toolHit(o, inp)) return;
   if (u.plug && u.capOn) { u.capOn = false; u.cap.visible = false; SND.clip(); pop(plugCenterW(o), 'CAP OFF'); logEv('cap', { id: u.label }); if (!S.capSaid) { S.capSaid = true; speak(MSG.capOff); } note('cap', { plug: o }); return; }
   if (u.hook) { const ok = allow('grabJumper', {}); if (ok !== true) { block(ok); return; } touchPart(); const j = makeJumper(u.color, o); takeSmall(j, inp); return; }
   if (u.kit) { takeKit(o, inp); return; }
@@ -2691,6 +2704,7 @@ function startLink() {
 }
 function linkSig() { return plugs.map(p => p.userData.state + (p.userData.port ? p.userData.port.sled.userData.tag + p.userData.port.name : '')).join('|'); }
 function evalLink() {
+  if (S.module === REPAIR) return r5Link(false);
   const res = []; let pass = true, n = 0;
   sleds.forEach(s => {
     const u = s.userData; if (u.state !== 'seated') return;
@@ -2740,6 +2754,7 @@ function startPressure() {
   S.press = { state: 'run', t: 0, res: [], leak: !evalPressure().pass, ph: 'fill' }; ateqStop(); SND.valve(980); airFlow(1.2, false); speak(MSG.pressRun);
 }
 function evalPressure() {
+  if (S.module === REPAIR) return r5Press(false);
   const res = []; let pass = true;
   sleds.filter(s => s.userData.ports.some(P => P.fam === 'qd')).forEach(s => {
     const u = s.userData;
@@ -3291,6 +3306,7 @@ function resetWorld(cfg) {
     const all = sleds.flatMap(s => s.userData.screws); all[Math.floor(Math.random() * all.length)].damaged = true;
   }
   if (!S.full) { buildBundleClips(); BUNDLES.forEach(b => { b.visible = false; b.userData.heldBy = null; }); }
+  if (window.__ccReady) ccReset(S.module && S.module.test ? 'stage' : 'done');
   if (window.tqP) tqP.dirty = true;
   plugs.forEach(pl => updateCable(pl));
   setHi(null); setRoute(null); setCallout(null); showGhost(null); S.ringSled = null; mainP.dirty = sideP.dirty = true;
@@ -3441,18 +3457,20 @@ const HOME = {
      [X2('Level 3 - Full rack', 'Nivel 3 - Rack completo'), X2('2 wide GPU servers and 6 trays with the server lift, 12 fibers, 10 cooling loops, link cables by color, torque screen.', '2 servidores GPU anchos y 6 charolas con el server lift, 12 fibras, 10 circuitos, cables de enlace por color, pantalla de torque.'), 'm4g', 'm4']].forEach(([h, d, g, so]) => {
       const y0 = y; p.text(tx(h), 24, y0, 28, C_HI, 800); const yy = p.text(tx(d), 24, y0 + 34, 19, '#cfe0ee', 500, p.pxW - 370) + 4;
       p.btn(g, p.pxW - 330, y0 + 8, 150, 64, (es ? 'Guiado' : 'Guided') + sc(g), SCORES[g] ? 'ok' : 'sel'); p.btn(so, p.pxW - 170, y0 + 8, 146, 64, 'Solo' + sc(so), SCORES[so] ? 'ok' : '');
-      y = Math.max(yy, y0 + 80) + 12;
+      y = Math.max(yy, y0 + 68) + 4;
     });
-    { const y0 = y; p.text(tx(X2('Level 4 - Test environment', 'Nivel 4 - Test environment')), 24, y0, 28, C_HI, 800); const yy = p.text(tx(X2('The full rack in the order you choose: valid when it passes the tests. Report and JSON to compare methods in MODAPTS Studio.', 'El rack completo en el orden que tu elijas: valido si pasa las pruebas. Reporte y JSON para comparar metodos en MODAPTS Studio.')), 24, y0 + 34, 19, '#cfe0ee', 500, p.pxW - 370) + 4;
-      p.btn('m5', p.pxW - 330, y0 + 8, 306, 64, (es ? 'Ensamble libre' : 'Free assembly') + sc('m5'), SCORES.m5 ? 'ok' : ''); y = Math.max(yy, y0 + 80) + 12; }
-    p.text(t('hands'), 24, y, 20, C_HI, 600, p.pxW - 48);
+    { const y0 = y; p.text(tx(X2('Level 4 - Test environment', 'Nivel 4 - Test environment')), 24, y0, 28, C_HI, 800); const yy = p.text(tx(X2('Cable cartridges with your hands, then the full rack in any order: valid when it passes the tests. Report and JSON for MODAPTS Studio.', 'Cartuchos de cable con tus manos y luego el rack completo en cualquier orden: valido si pasa las pruebas. Reporte y JSON para MODAPTS Studio.')), 24, y0 + 34, 19, '#cfe0ee', 500, p.pxW - 370) + 4;
+      p.btn('m5', p.pxW - 330, y0 + 8, 306, 64, (es ? 'Ensamble libre' : 'Free assembly') + sc('m5'), SCORES.m5 ? 'ok' : ''); y = Math.max(yy, y0 + 68) + 4; }
+    { const y0 = y; p.text(tx(X2('Level 5 - Repair', 'Nivel 5 - Reparacion')), 24, y0, 28, C_HI, 800); const yy = p.text(tx(X2('A rack with 1 to 5 random faults and a test script. Diagnose, repair, retest. Score: diagnosis, spares, safety, time.', 'Rack con 1 a 5 fallas al azar y un script de prueba: diagnostica, repara y prueba de nuevo. Diagnostico, refacciones, seguridad, tiempo.')), 24, y0 + 34, 19, '#cfe0ee', 500, p.pxW - 370) + 4;
+      p.btn('m6', p.pxW - 330, y0 + 8, 306, 64, (es ? 'Reparar' : 'Repair') + sc('m6'), SCORES.m6 ? 'ok' : ''); y = Math.max(yy, y0 + 68) + 4; }
+    p.text(t('hands'), 24, y, 16, C_HI, 600, p.pxW - 48);
   },
   side(p) {
     let y = p.text(LANG === 'es' ? 'Escala real' : 'Real scale', 24, 20, 30, '#7fd1ff', 800) + 6;
     y = p.text(LANG === 'es' ? 'El rack mide cerca de 90 in. La figura azul mide 67 in (1.70 m). Las charolas van de 28 in a 75 in: las de arriba quedan sobre el hombro.' : 'The rack is about 90 in tall. The blue figure is 67 in. Trays go from 28 in to 75 in: the top ones are above the shoulder.', 24, y, 25, '#e8eef4', 500, p.pxW - 48) + 14;
     [['#46d17a', X2('30 - 60 in: waist to shoulder, best zone', '30 - 60 in: cintura a hombro, zona segura')], ['#ffc04d', X2('60 - 71 in: above the shoulder, use the platform', '60 - 71 in: sobre el hombro, usa la plataforma')], ['#ff6464', X2('over 71 in: two people', 'mas de 71 in: dos personas')], ['#c98b2a', X2('under 30 in: bend the knees, not the back', 'bajo 30 in: dobla rodillas, no espalda')]].forEach(([c, s]) => { p.x.fillStyle = c; p.x.fillRect(24, y + 4, 26, 26); y = p.text(tx(s), 62, y, 23, '#e8eef4', 500, p.pxW - 90) + 8; });
   },
-  onClick(id) { const m = { m1: LEARN, l1g: GUIDED1, l1s: SOLO1, m2: GUIDED, m3: SOLO, m4g: FULLG, m4: FULL, m5: FULLT }[id]; if (m) setModule(m); },
+  onClick(id) { const m = { m1: LEARN, l1g: GUIDED1, l1s: SOLO1, m2: GUIDED, m3: SOLO, m4g: FULLG, m4: FULL, m5: FULLT, m6: REPAIR }[id]; if (m) setModule(m); },
 };
 
 // ===================== 1 LEARN =====================
@@ -4047,6 +4065,7 @@ const KIND_TXT = { compute: X2('compute tray', 'charola de computo'), switch: X2
 // one page per operation and tray, in the order of the work; the guided mode opens the page of the next operation
 // Level 4 checklist: is the operation of this page done (by what the rack shows, not by the order)?
 function pageDone(pg) {
+  if (pg.cc) return pg.cc();
   const k = pg.keys || [], T = pg.tag, mine = f => plugs.filter(q => (!T || q.userData.slotId === T) && f(q.userData)), ok = q => corrPlug(q) && q.userData.tugged, cab = u => ['net', 'fib'].includes(u.fam);
   if (k.includes('esd')) return !!(S.esd && S.esd.worn);
   if (k.includes('load')) { const sd = sleds.find(q => q.userData.tag === T); return !!sd && sd.userData.state === 'seated' && sd.userData.slot && sd.userData.slot.id === T; }
@@ -4379,6 +4398,7 @@ const FULL = {
     if (this.phase === 'run') {
       const c = this.counts();
       p.text(`${es ? 'Charolas' : 'Trays'} ${c.seated}/${c.W.length}   ${es ? 'Tornillos' : 'Screws'} ${c.driven}/${c.scr.length}${c.nok ? ' NOK ' + c.nok : ''}   ${es ? 'Acoples' : 'Couplings'} ${c.qdOk}/${c.qd.length}   ${es ? 'Cables' : 'Cables'} ${c.cabOk}/${c.cab.length}   ${es ? 'Enlace' : 'Links'} ${c.jOk}/${c.jp.length / 2}`, 24, y, 20, '#cfe0ee', 700, p.pxW - 48); y += 34;
+      if (this.test) { y = toolBlock(p, y, TOOLS4) + 2; if (!ccDone()) { y = p.text(tx(X2(`Cable cartridges: ${CC.cc.filter(c => c.st === 'bay').length}/4 in, torque ${CC.cc.filter(c => c.tq === 'full').length}/4, cross bars ${CC.xb.filter(x => x.tq).length}/3, leak tray ${CC.lt.tq ? 'OK' : '-'}, covers off ${CC.cc.filter(c => !c.cover).length}/4`, `Cartuchos: ${CC.cc.filter(c => c.st === 'bay').length}/4 adentro, torque ${CC.cc.filter(c => c.tq === 'full').length}/4, cross bars ${CC.xb.filter(x => x.tq).length}/3, leak tray ${CC.lt.tq ? 'OK' : '-'}, tapas fuera ${CC.cc.filter(c => !c.cover).length}/4`)), 24, y, 20, C_HI, 700, p.pxW - 48) + 6; } }
       if (this.guided && this.next) { p.x.fillStyle = 'rgba(167,106,18,0.9)'; p.x.beginPath(); p.x.roundRect(20, y - 4, p.pxW - 40, 96, 12); p.x.fill(); p.text((es ? 'SIGUIENTE: ' : 'NEXT: ') + tx(this.next.t), 34, y + 4, 24, '#ffffff', 800, p.pxW - 68); y += 104; }
       const cur = this.curTray(); if (cur) this.trayWI(p, y, cur);
       p.btn('ffin', 24, p.pxH - 170, 300, 74, S.hold && S.hold.id === 'ffin' ? '' : t('finish'), 'hi'); if (S.hold && S.hold.id === 'ffin') { p.x.fillStyle = 'rgba(70,209,122,0.75)'; p.x.fillRect(24, p.pxH - 170, 300 * Math.min(1, S.hold.t / HOLD_T), 74); p.text(t('finish') + ' ' + Math.max(0, HOLD_T - S.hold.t).toFixed(1) + ' s', 40, p.pxH - 150, 30, '#fff', 800); } p.text(tx(X2('Hold 3 s', 'Manten 3 s')), 30, p.pxH - 92, 18, C_DIM, 600); p.btn('frestart', p.pxW - 304, p.pxH - 170, 280, 74, t('restart')); return;
@@ -4393,7 +4413,7 @@ const FULL = {
   },
   side(p) {
     const es = LANG === 'es', tab = this.tab || 'wi';
-    if (!this.pages) this.pages = buildFullPages();
+    if (!this.pages) this.pages = (this.test ? ccPages() : []).concat(buildFullPages());
     p.btn('fwi', 24, 8, 300, 46, es ? 'Instruccion de trabajo' : 'Work instruction', tab === 'wi' ? 'hi' : ''); p.btn('fswi', 336, 8, 240, 46, es ? 'SWI del rack' : 'Rack SWI', tab === 'swi' ? 'hi' : '');
     if (tab === 'wi' && this.test && !this.wiOpen) { // Level 4: not a sequence, a checklist: the 60 operations, green when done; touch one to see its page
       const n = this.pages.length, half = Math.ceil(n / 2), rh = Math.min(64, Math.floor((p.pxH - 150) / half)), cw = (p.pxW - 60) / 2; let done = 0;
@@ -4441,7 +4461,7 @@ const FULL = {
     y = Math.max(top + 48 * uh + 44, ly) + 6;
     y = pressBlock(p, y); y = linkBlock(p, y);
   },
-  onClick(id) { if (id.startsWith('kb_')) { const k = id.slice(3); if (k === 'SP') this.kb += ' '; else if (k === 'DEL') this.kb = this.kb.slice(0, -1); else if (k === 'OK') { if (this.kb.trim().length > 3) { S.operator = this.kb.trim().replace(/\b\w/g, c => c.toUpperCase()); this.phase = 'brief'; } } else if (this.kb.length < 40) this.kb += this.kb.length && this.kb.slice(-1) !== ' ' ? k.toLowerCase() : k; mainP.dirty = true; return; }
+  onClick(id) { if (toolClick(id)) { mainP.dirty = true; return; } if (id.startsWith('kb_')) { const k = id.slice(3); if (k === 'SP') this.kb += ' '; else if (k === 'DEL') this.kb = this.kb.slice(0, -1); else if (k === 'OK') { if (this.kb.trim().length > 3) { S.operator = this.kb.trim().replace(/\b\w/g, c => c.toUpperCase()); this.phase = 'brief'; } } else if (this.kb.length < 40) this.kb += this.kb.length && this.kb.slice(-1) !== ' ' ? k.toLowerCase() : k; mainP.dirty = true; return; }
     if (id === 'frep') { reportZip(); return; }
     if (id === 'fstart') this.start(); if (id === 'ffin' && this.phase === 'run') this.finish(); if (id === 'frestart') this.enter(); if (id === 'fhelp') { S.help = !S.help; } if (id === 'fwi' || id === 'fswi') { this.tab = id === 'fwi' ? 'wi' : 'swi'; sideP.dirty = true; } if ((id === 'wprev' || id === 'wnext') && this.pages) { this.wiPage = Math.max(0, Math.min(this.pages.length - 1, (this.wiPage || 0) + (id === 'wnext' ? 1 : -1))); this.pages[this.wiPage].stale = true; this.wiOpen = true; sideP.dirty = true; }
     if (id === 'wlist') { this.wiOpen = false; sideP.dirty = true; } if (/^wl_\d+$/.test(id) && this.pages) { this.autoPg = null; this.wiPage = +id.slice(3); this.pages[this.wiPage].stale = true; this.wiOpen = true; sideP.dirty = true; } },
@@ -4575,6 +4595,472 @@ function wiFollow() {
 }
 function updateCtl() { wiFollow(); const M = S.module, show = !!(S.full && M && M.pages && M.phase === 'run'); if (ctlP.mesh.visible !== show) { ctlP.mesh.visible = show; ctlP.dirty = true; } }
 
+// ===================== ACTION POINTS: parts you pinch or click that are not cables, trays or screws (cartridges, cross bars, levers, tool targets) =====================
+const ACTS = [], ACT_MAT = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+const visUp = o => { for (let q = o; q; q = q.parent) if (q.visible === false) return false; return true; };
+function mkAct(parent, w, h, d, pos, opt) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), ACT_MAT); m.position.copy(pos); m.userData = { act: opt, grabR: opt.grabR || 0.03 }; parent.add(m); ACTS.push(m); return m; }
+const actW = o => o.getWorldPosition(new THREE.Vector3());
+
+// ===================== CABLE CARTRIDGES: level 4 install with the hands, level 5 replacement =====================
+// From the AMD Helios cable cartridge summary: 48 kg, keep it vertical, crane or lift with 2 operators, dust covers on until the trays go in,
+// 8 x M5 captive screws with T25 (partial 0.1 Nm, then full 3.5 Nm after the cross bars), cross bars 10 x M5 with T10 at 3.5 Nm, leak tray 0.6 Nm.
+const CC = { cc: [], xb: [], lt: {}, tool: { bit: 'T10', nm: 3.5 }, def: [], anims: [], mode: 'done' };
+const ccStage = new THREE.Group(); rackRoot.add(ccStage); ccStage.visible = false;
+const ccStagePos = i => new THREE.Vector3(0.62 + i * 0.105, 0.07 + CCK.H / 2, -0.95);
+const xbStagePos = j => new THREE.Vector3(0.82, 0.80 + j * 0.045, -1.32);
+const ltStagePos = () => new THREE.Vector3(0.82, 0.95, -1.32);
+const ccHungPos = i => new THREE.Vector3(CCG[i].cx, (CCK.y0 + CCK.y1) / 2 + 0.03, CCK.CZ - 0.45);
+const ccAllTq = v => CC.cc.every(c => c.st === 'bay' && (v === 'part' ? c.tq !== 'none' : c.tq === 'full'));
+const ccDone = () => ccAllTq('full') && CC.cc.every(c => !c.cover) && CC.xb.every(x => x.st === 'on' && x.tq) && CC.lt.st === 'on' && CC.lt.tq;
+{
+  const plat = box(0.5, 0.05, 0.3, M.cart || M.post); plat.position.set(0.78, 0.025, -0.95); ccStage.add(plat);
+  const tbl = box(0.42, 0.03, 0.22, M.cart || M.post); tbl.position.set(0.82, 0.76, -1.32); ccStage.add(tbl);
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => { const l = box(0.02, 0.76, 0.02, M.post); l.position.set(0.82 + a * 0.19, 0.38, -1.32 + b * 0.09); ccStage.add(l); });
+  const beam = box(0.08, 0.08, 1.4, new THREE.MeshStandardMaterial({ color: '#f2c12e', roughness: 0.5 })); beam.position.set(0.3, 2.45, -0.95); ccStage.add(beam);
+  const lb = mkLabel(0.34, 0.05, 700, 'CABLE CARTRIDGES 48 kg - CRANE + 2', { bg: '#ffd400' }); lb.rotation.y = Math.PI; lb.position.set(0.78, 0.2, -1.12); ccStage.add(lb);
+  const lb2 = mkLabel(0.3, 0.04, 600, 'CROSS BARS + LEAK TRAY', { bg: '#ffd400' }); lb2.rotation.y = Math.PI; lb2.position.set(0.82, 0.66, -1.44); ccStage.add(lb2);
+}
+const craneLines = CCG.map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6), M.dark); m.visible = false; m.raycast = () => { }; rackRoot.add(m); return m; });
+function ccDef(k, id, en, es, soft) { CC.def.push({ k, id, t: S.clock, text: X2(en, es) }); defect('cc', id, CCG[0] ? CCG[0].g.position.clone() : null, X2(en, es)); if (soft) hint(X2(en, es)); else block(X2(en, es)); }
+function ccAnim(o, to, dur, then) { CC.anims = CC.anims.filter(a => a.o !== o); CC.anims.push({ o, from: o.position.clone(), to: to.clone(), t: 0, dur, then }); }
+function ccUpdate(dt) {
+  CC.anims.slice().forEach(a => { a.t = Math.min(1, a.t + dt / a.dur); const k = a.t * a.t * (3 - 2 * a.t); a.o.position.lerpVectors(a.from, a.to, k); if (a.t >= 1) { CC.anims.splice(CC.anims.indexOf(a), 1); if (a.then) a.then(); } });
+  CCG.forEach((c, i) => { const s = CC.cc[i], ln = craneLines[i]; ln.visible = !!(s && s.hooked); if (ln.visible) { const top = c.g.position.clone().add(new THREE.Vector3(0, CCK.H / 2 + 0.035, 0)), h = 2.42 - top.y; ln.scale.y = Math.max(0.01, h); ln.position.set(top.x, top.y + h / 2, top.z); } });
+}
+function ccReset(mode) {
+  CC.mode = mode; CC.def = []; CC.anims = []; CC.tool = { bit: 'T10', nm: 3.5 }; S.tool = 'hand';
+  const st = mode === 'stage';
+  CCG.forEach((c, i) => { CC.cc[i] = { st: st ? 'stage' : 'bay', tq: st ? 'none' : 'full', cover: st, pins: 'ok', hooked: false, h2: {} }; c.cov.visible = st; c.g.position.copy(st ? ccStagePos(i) : c.bay); });
+  XBG.forEach((x, j) => { CC.xb[j] = { st: st ? 'stage' : 'on', tq: !st }; x.g.position.copy(st ? xbStagePos(j) : x.bay); });
+  CC.lt = { st: st ? 'stage' : 'on', tq: !st }; LTG.g.position.copy(st ? ltStagePos() : LTG.bay);
+  ccStage.visible = st || mode === 'repair';
+}
+// the cartridge torque tool: bit and torque are set on the left panel; a wrong bit cams out, a wrong torque is NOK
+function ccDrive(what, i) {
+  const T = CC.tool, R = S.module === REPAIR;
+  if (what === 'cc') { const c = CC.cc[i], id = 'CC' + (i + 1);
+    if (c.st !== 'bay') { block(X2(`${id} is not in its bay yet.`, `${id} todavia no esta en su lugar.`)); return; }
+    if (T.bit !== 'T25') { ccDef('tool', id, `${id}: the captive screws take a T25 bit (the ${T.bit} cams out).`, `${id}: los tornillos cautivos llevan punta T25 (la ${T.bit} se barre).`); return; }
+    if (T.nm === 0.1) { if (c.tq === 'none') { c.tq = 'part'; SND.clutch(); pop(actW(CCG[i].g), '8 x 0.1 Nm OK'); logEv('ccTq', { id: id + ' partial' }); if (R) r5Chg(); } else hint(X2(`${id} already has its partial torque.`, `${id} ya tiene su torque parcial.`)); return; }
+    if (T.nm === 3.5) {
+      if (c.tq === 'none') ccDef('seq', id, `${id}: full torque without the partial 0.1 Nm first: the float connectors can bind.`, `${id}: torque final sin el parcial de 0.1 Nm primero: los conectores flotantes se pueden trabar.`, true);
+      else if (!CC.xb.every(x => x.st === 'on' && x.tq)) ccDef('seq', id, `${id}: full torque before the cross bars are torqued (SOP: partial, cross bars, then full).`, `${id}: torque final antes de apretar los cross bars (SOP: parcial, cross bars y luego final).`, true);
+      c.tq = 'full'; SND.clutch(); pop(actW(CCG[i].g), '8 x 3.5 Nm OK'); logEv('ccTq', { id: id + ' full' }); if (R) r5Chg(); return; }
+    ccDef('tool', id, `${id}: ${T.nm} Nm is not a captive screw torque (0.1 partial, 3.5 full): NOK.`, `${id}: ${T.nm} Nm no es torque de tornillo cautivo (0.1 parcial, 3.5 final): NOK.`); return; }
+  if (what === 'xb') { const x = CC.xb[i], id = 'Cross bar ' + (i + 1);
+    if (x.st !== 'on') { block(X2('Put the cross bar on its guide pins first.', 'Primero pon el cross bar en sus pines guia.')); return; }
+    if (T.bit !== 'T10' || T.nm !== 3.5) { ccDef('tool', 'XB' + (i + 1), `${id}: 10 x M5 with T10 at 3.5 Nm (the tool is ${T.bit} ${T.nm} Nm): NOK.`, `Cross bar ${i + 1}: 10 x M5 con T10 a 3.5 Nm (la herramienta esta en ${T.bit} ${T.nm} Nm): NOK.`); return; }
+    x.tq = true; SND.clutch(); pop(actW(XBG[i].g), '10 x 3.5 Nm OK'); logEv('xbTq', { id: 'XB' + (i + 1) }); if (R) r5Chg(); return; }
+  if (what === 'lt') {
+    if (CC.lt.st !== 'on') { block(X2('Put the leak tray in first.', 'Primero pon el leak tray.')); return; }
+    if (T.bit !== 'T10' || T.nm !== 0.6) { ccDef('tool', 'LT', `Leak tray: 0.6 Nm with T10 (the tool is ${T.bit} ${T.nm} Nm): NOK.`, `Leak tray: 0.6 Nm con T10 (la herramienta esta en ${T.bit} ${T.nm} Nm): NOK.`); return; }
+    CC.lt.tq = true; SND.clutch(); pop(actW(LTG.g), '0.6 Nm OK'); logEv('ltTq', { id: 'LT' }); if (R) r5Chg(); }
+}
+const allTraysOut = () => sleds.every(s => s.userData.diseng);
+// pinch points on every cartridge, cross bar and the leak tray
+CCG.forEach((c, i) => {
+  const H = CCK.H, D = CCK.CD, hm = new THREE.MeshStandardMaterial({ color: '#8d939b', roughness: 0.35, metalness: 0.7 });
+  [-1, 1].forEach(sd => { const hb = box(0.012, 0.09, 0.022, hm); hb.position.set(sd * 0.03, 0, -D / 2 - 0.03); hb.raycast = () => { }; c.g.add(hb); });
+  const sc = []; [-1, 1].forEach(r => [-0.03, -0.01, 0.01, 0.03].forEach(x => { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.006, 8), M.metal); s.rotation.x = Math.PI / 2; s.position.set(x, r * (H / 2 - 0.012), -D / 2 - 0.004); s.raycast = () => { }; c.g.add(s); sc.push(s); }));
+  // lift ring: hook the crane (level 4 from the staging; level 5 to take a cartridge out)
+  mkAct(c.g, 0.05, 0.04, 0.04, new THREE.Vector3(0, H / 2 + 0.02, 0), { name: 'ring', can: () => S.tool === 'hand' && !CC.cc[i].hooked && (CC.cc[i].st === 'stage' || (S.module === REPAIR && CC.cc[i].st === 'bay')), run: () => {
+    const s = CC.cc[i]; if (!S.esd.worn) { block(X2('ESD strap first: a cartridge carries 2592 cables.', 'Primero la pulsera ESD: un cartucho lleva 2592 cables.')); return; }
+    if (s.st === 'bay') { if (!allTraysOut()) { ccDef('safe', 'CC' + (i + 1), 'Disengage every server and switch before you touch a cartridge (SOP 6.1).', 'Desacopla todos los servers y switches antes de tocar un cartucho (SOP 6.1).'); return; }
+      if (!CC.xb.every(x => x.st !== 'on')) { block(X2('Take the cross bars off first (SOP 6.2).', 'Primero quita los cross bars (SOP 6.2).')); return; } }
+    s.hooked = true; SND.latch(); pop(actW(c.ring), 'CRANE'); logEv('ccHook', { id: 'CC' + (i + 1) });
+    if (s.st === 'stage') ccAnim(c.g, ccHungPos(i), 1.6, () => { s.st = 'hung'; hint(X2(`CC${i + 1} on the crane: two hands on its handles to guide it onto the pins.`, `CC${i + 1} en la grua: dos manos en sus asas para guiarlo a los pines.`)); });
+    else if (S.module === REPAIR) r5Chg(); } });
+  // two handles: guide it onto the guide pins and push it into the bay (two hands; one click on the desktop)
+  [-1, 1].forEach(sd => mkAct(c.g, 0.03, 0.12, 0.04, new THREE.Vector3(sd * 0.03, 0, -D / 2 - 0.03), { name: 'handle', can: () => S.tool === 'hand' && CC.cc[i].st === 'hung', run: inp => {
+    const s = CC.cc[i]; s.h2[sd] = S.time; const two = inp.kind === 'mouse' || Math.abs((s.h2[-1] || -9) - (s.h2[1] || -9)) < 1.5;
+    if (!two) { hint(X2('Two hands: pinch the other handle too.', 'Dos manos: pellizca tambien la otra asa.')); return; }
+    s.st = 'moving'; ccAnim(c.g, c.bay, 1.4, () => { s.st = 'bay'; s.hooked = false; SND.seat(); pop(actW(c.g), 'CC' + (i + 1) + ' IN'); logEv('ccSeat', { id: 'CC' + (i + 1) }); if (S.module === REPAIR) r5Chg(); }); } }));
+  mkAct(c.g, CCK.CW, 0.05, 0.03, new THREE.Vector3(0, H / 2 - 0.012, -D / 2 - 0.01), { name: 'screws', can: () => S.tool === 'ccdrv' && CC.cc[i].st === 'bay', run: () => ccDrive('cc', i) });
+  mkAct(c.g, CCK.CW, 0.05, 0.03, new THREE.Vector3(0, -H / 2 + 0.012, -D / 2 - 0.01), { name: 'screws', can: () => S.tool === 'ccdrv' && CC.cc[i].st === 'bay', run: () => ccDrive('cc', i) });
+  // dust cover on the side of the trays: off only when the cartridge is fully torqued, just before the trays
+  mkAct(c.cov, CCK.CW, H * 0.8, 0.02, new THREE.Vector3(0, 0, 0.004), { name: 'cover', can: () => S.tool === 'hand' && CC.cc[i].cover, run: () => {
+    const s = CC.cc[i]; if (s.st !== 'bay' || s.tq !== 'full') ccDef('cover', 'CC' + (i + 1), `CC${i + 1}: dust cover off before the cartridge is fully torqued: pins exposed to dust.`, `CC${i + 1}: tapa de polvo fuera antes del torque final: pines expuestos al polvo.`, true);
+    s.cover = false; c.cov.visible = false; SND.clip(); pop(actW(c.g), 'COVER OFF'); logEv('cover', { id: 'CC' + (i + 1) }); if (S.module === REPAIR) r5Chg(); } });
+  // body: loupe, replace (level 5)
+  mkAct(c.g, CCK.CW, H * 0.7, 0.02, new THREE.Vector3(0, 0, -D / 2 - 0.012), { name: 'ccBody', can: () => S.module === REPAIR && ['loupe', 'replace', 'leak'].includes(S.tool) && CC.cc[i].st === 'bay', run: () => r5Tool('cc:' + i) });
+});
+XBG.forEach((x, j) => mkAct(x.g, CCK.span, 0.04, 0.03, new THREE.Vector3(0, 0, -0.004), { name: 'xb', can: () => (S.tool === 'hand' || S.tool === 'ccdrv') && (CC.xb[j].st === 'on' || CC.xb[j].st === 'stage'), run: () => {
+  const s = CC.xb[j], R = S.module === REPAIR;
+  if (S.tool === 'ccdrv') { ccDrive('xb', j); return; }
+  if (s.st === 'stage') { if (!CC.cc.every(c => c.st === 'bay' && c.tq !== 'none')) { block(X2('Partial torque 0.1 Nm on the four cartridges first, then the cross bars.', 'Primero torque parcial de 0.1 Nm en los cuatro cartuchos y luego los cross bars.')); return; }
+    s.st = 'moving'; ccAnim(x.g, x.bay, 0.9, () => { s.st = 'on'; s.tq = false; SND.seat(); logEv('xbOn', { id: 'XB' + (j + 1) }); if (R) r5Chg(); }); return; }
+  if (R) { if (!allTraysOut()) { ccDef('safe', 'XB' + (j + 1), 'Disengage every server and switch before the cross bars come off (SOP 6.1).', 'Desacopla todos los servers y switches antes de quitar los cross bars (SOP 6.1).'); return; }
+    s.st = 'moving'; ccAnim(x.g, xbStagePos(j), 0.9, () => { s.st = 'stage'; s.tq = false; SND.tick(); logEv('xbOff', { id: 'XB' + (j + 1) }); r5Chg(); }); return; }
+  hint(X2('The cross bar is on. Set T10 and 3.5 Nm and touch it with the tool.', 'El cross bar ya esta. Pon T10 y 3.5 Nm y tocalo con la herramienta.')); } }));
+mkAct(LTG.g, CCK.span + 0.04, 0.04, 0.13, new THREE.Vector3(0, 0, 0), { name: 'lt', can: () => (S.tool === 'hand' && CC.lt.st === 'stage') || (S.tool === 'ccdrv' && CC.lt.st === 'on') || (S.module === REPAIR && S.tool === 'leak'), run: () => {
+  if (S.tool === 'leak') { r5Tool('lt'); return; }
+  if (S.tool === 'ccdrv') { ccDrive('lt'); return; }
+  if (!ccAllTq('full')) { block(X2('The leak tray goes after the full torque on the cartridges.', 'El leak tray va despues del torque final de los cartuchos.')); return; }
+  CC.lt.st = 'moving'; ccAnim(LTG.g, LTG.bay, 0.9, () => { CC.lt.st = 'on'; CC.lt.tq = false; SND.seat(); logEv('ltOn', { id: 'LT' }); }); } });
+// tool bar on the left panel (levels 4 and 5)
+const TOOLS4 = [['hand', X2('Hand', 'Mano')], ['ccdrv', X2('CC torque tool', 'Herramienta CC')]];
+const TOOLS5 = [['hand', X2('Hand', 'Mano')], ['ccdrv', X2('CC tool', 'Herr. CC')], ['loupe', X2('Loupe', 'Lupa')], ['tester', X2('Tester', 'Probador')], ['leak', X2('Leak', 'Fugas')], ['replace', X2('Spare', 'Refaccion')]];
+function toolBlock(p, y, list) {
+  const w = Math.floor((p.pxW - 48) / list.length) - 6;
+  list.forEach(([k, l], i) => p.btn('tool_' + k, 24 + i * (w + 6), y, w, 52, tx(l), S.tool === k ? 'hi' : ''));
+  y += 60;
+  if (S.tool === 'ccdrv') { const T = CC.tool; p.text(LANG === 'es' ? 'Punta' : 'Bit', 24, y + 12, 22, '#9fb3c4', 700);
+    ['T10', 'T25'].forEach((b, i) => p.btn('bit_' + b, 90 + i * 110, y, 100, 48, b, T.bit === b ? 'sel' : ''));
+    p.text('Nm', 330, y + 12, 22, '#9fb3c4', 700); [0.1, 0.6, 3.5].forEach((n, i) => p.btn('nm_' + n, 380 + i * 110, y, 100, 48, String(n), T.nm === n ? 'sel' : '')); y += 56; }
+  return y;
+}
+function toolClick(id) {
+  if (id.startsWith('tool_')) { S.tool = id.slice(5); SND.tick(); return true; }
+  if (id.startsWith('bit_')) { CC.tool.bit = id.slice(4); SND.tick(); return true; }
+  if (id.startsWith('nm_')) { CC.tool.nm = +id.slice(3); SND.tick(); return true; }
+  return false;
+}
+// level 4: the cartridge pages of the work instruction (before the trays) and the checks
+function ccPages() {
+  const V = THREE.Vector3, rear = { target: new V(0.2, 1.2, -0.6), eye: new V(0.1, 1.45, -2.6) }, B = (p, en, es, ken, kes, ten, tes) => ({ p, t: X2(en, es), k: X2(ken, kes), tool: X2(ten || '-', tes || '-') });
+  const pg = (title, cc, note, balloons) => ({ keys: ['cc'], icons: [], terms: [], title, view: rear, balloons: balloons || [], note, cc });
+  return [
+    pg(X2('Cable cartridges: pre-work at the rear', 'Cartuchos de cable: pre-trabajo atras'), () => !!(S.esd && S.esd.worn), X2('Clean area, ESD strap and gloves, 2 operators. A cartridge is 48 kg: always on the crane, always vertical. Dust covers stay on.', 'Area limpia, pulsera ESD y guantes, 2 operadores. Un cartucho pesa 48 kg: siempre en la grua, siempre vertical. Las tapas de polvo se quedan puestas.')),
+    ...CCG.map((c, i) => pg(X2(`CC${i + 1}: crane, guide pins, into the bay`, `CC${i + 1}: grua, pines guia, a su lugar`), () => CC.cc[i].st === 'bay', X2('Pinch the yellow lift ring to hook the crane. Then both handles together: it slides on the guide pins into its bay.', 'Pellizca el anillo amarillo para enganchar la grua. Luego las dos asas juntas: se desliza por los pines guia a su lugar.'),
+      [B(() => CCG[i].g.position.clone().add(new V(0, CCK.H / 2 + 0.02, 0)), 'Lift ring', 'Anillo de izaje', 'Hook the crane', 'Engancha la grua', 'Crane', 'Grua')])),
+    pg(X2('Partial torque: 8 x M5, T25, 0.1 Nm on each cartridge', 'Torque parcial: 8 x M5, T25, 0.1 Nm en cada cartucho'), () => ccAllTq('part'), X2('Left panel: CC torque tool, bit T25, 0.1 Nm. Touch the screw rows (top and bottom) of each cartridge.', 'Panel izquierdo: herramienta CC, punta T25, 0.1 Nm. Toca las filas de tornillos (arriba y abajo) de cada cartucho.')),
+    pg(X2('Cross bars: 3 bars, 10 x M5, T10, 3.5 Nm', 'Cross bars: 3 barras, 10 x M5, T10, 3.5 Nm'), () => CC.xb.every(x => x.st === 'on' && x.tq), X2('Hand: take each bar from the table onto its guide pins. Then T10 and 3.5 Nm on each bar.', 'Mano: toma cada barra de la mesa a sus pines guia. Luego T10 y 3.5 Nm en cada barra.')),
+    pg(X2('Full torque: 8 x M5, T25, 3.5 Nm on each cartridge', 'Torque final: 8 x M5, T25, 3.5 Nm en cada cartucho'), () => ccAllTq('full'), X2('After the cross bars. Bit T25, 3.5 Nm.', 'Despues de los cross bars. Punta T25, 3.5 Nm.')),
+    pg(X2('Leak tray: 0.6 Nm', 'Leak tray: 0.6 Nm'), () => CC.lt.st === 'on' && CC.lt.tq, X2('Hand: leak tray from the table under the cartridges. Then T10 and 0.6 Nm.', 'Mano: leak tray de la mesa abajo de los cartuchos. Luego T10 y 0.6 Nm.')),
+    pg(X2('Dust covers off, just before the servers go in', 'Tapas de polvo fuera, justo antes de meter los servers'), () => CC.cc.every(c => !c.cover), X2('From the front, through the empty slots: pinch each yellow cover. Keep them for an RMA.', 'Desde el frente, por los slots vacios: pellizca cada tapa amarilla. Guardalas para un RMA.')),
+  ];
+}
+function ccChecks() {
+  const X = X2, d = k => CC.def.filter(e => e.k === k), seat = CC.cc.filter(c => c.st === 'bay').length;
+  return [
+    ['cc', seat === 4 && ccAllTq('full'), seat < 4 ? X(`Cable cartridges in their bay: ${seat} of 4`, `Cartuchos de cable en su lugar: ${seat} de 4`) : !ccAllTq('full') ? X('Cartridge captive screws without full torque', 'Tornillos cautivos de cartucho sin torque final') : X('4 cable cartridges on the crane, in their bay, 8 screws at 3.5 Nm', '4 cartuchos con grua, en su lugar, 8 tornillos a 3.5 Nm')],
+    ['ccSeq', !d('seq').length, d('seq').length ? X('Cartridge torque out of sequence: ' + d('seq').length, 'Torque de cartucho fuera de secuencia: ' + d('seq').length) : X('Partial 0.1 Nm, cross bars, then full 3.5 Nm', 'Parcial 0.1 Nm, cross bars y luego final 3.5 Nm')],
+    ['ccBar', CC.xb.every(x => x.st === 'on' && x.tq) && CC.lt.st === 'on' && CC.lt.tq, X(`Cross bars torqued ${CC.xb.filter(x => x.tq).length}/3, leak tray ${CC.lt.tq ? 'OK' : 'missing'}`, `Cross bars con torque ${CC.xb.filter(x => x.tq).length}/3, leak tray ${CC.lt.tq ? 'OK' : 'pendiente'}`)],
+    ['ccCover', CC.cc.every(c => !c.cover) && !d('cover').length, d('cover').length ? X('Dust cover taken off too early: ' + d('cover').length, 'Tapa de polvo quitada antes de tiempo: ' + d('cover').length) : CC.cc.some(c => c.cover) ? X('Dust cover left on a cartridge', 'Tapa de polvo olvidada en un cartucho') : X('Dust covers off after the torque, before the servers', 'Tapas fuera despues del torque, antes de los servers')],
+    ['ccTool', !d('tool').length, d('tool').length ? X('Wrong bit or torque on the cartridge parts: ' + d('tool').length, 'Punta o torque equivocado en cartuchos: ' + d('tool').length) : X('Right bit and torque on every cartridge part', 'Punta y torque correctos en cada parte del cartucho')],
+  ];
+}
+
+// ===================== LEVEL 5: REPAIR. A full rack arrives with 1 to 5 random faults and a test script that names symptoms, not causes =====================
+// Example numbers (not from a Compal or AMD document): spare part costs, firmware versions, the time standard.
+const R5 = {};
+const FW_OK = '2.3.4', FW_OLD = '2.1.0';
+const PART_COST = { cc: 18000, gpu: 45000, compute: 14000, switch: 9000, hose: 120, mani: 2500, net: 85, fib: 140, pwr: 40, jmp: 60 };
+const r5Chg = () => { R5.chg = (R5.chg || 0) + 1; };
+const trayOf = T => sleds.find(s => s.userData.tag === T);
+const plugsOf = T => plugs.filter(p => p.userData.slotId === T && !p.userData.jumper);
+const pwrOn = T => plugsOf(T).some(p => p.userData.fam === 'pwr' && p.userData.state === 'latched');
+const plugAt = (T, n) => plugs.find(p => p.userData.port && p.userData.port.sled.userData.tag === T && p.userData.port.name === n);
+const portOf = (T, n) => ports.find(q => q.sled.userData.tag === T && q.name === n);
+function qLatch(pl, P, state) { // quiet: no sound, no event (the rack is built before the level starts)
+  const u = pl.userData; pl.visible = true; u.state = state || 'latched'; u.port = P; P.occupant = pl; u.q = state === 'partial' ? P.seat - 0.007 : P.seat; pl.position.copy(portO(P)).addScaledVector(P.a, u.q);
+  u.everLatched = true; u.tugged = state !== 'partial'; u.r1 = u.routed = true; if (u.cap) { u.capOn = false; u.cap.visible = false; }
+  if (!['qd', 'jmp'].includes(u.fam) && state !== 'partial') { u.slack = 'tied'; if (!TIE_LIST.includes(u)) TIE_LIST.push(u); } setLed(P); u.ckey = null; updateCable(pl);
+}
+function trayShift(s, dz) { // disengage / engage: the tray and everything plugged into it move together
+  s.position.z += dz; s.userData.q = SEAT_Q - (s.position.z - SEAT_Z);
+  plugs.forEach(p => { const u = p.userData; if (u.port && u.port.sled === s) { p.position.z += dz; u.ckey = null; updateCable(p); if (u.mate) { u.mate.userData.ckey = null; updateCable(u.mate); } } });
+}
+function r5Build() {
+  // the rack as it left the line: every server seated and screwed, every cable, coupling and link cable clicked and dressed
+  sleds.forEach(s => { const u = s.userData, sl = slotById(u.tag); if (s.parent !== rackRoot) { s.parent && s.parent.remove(s); rackRoot.add(s); } u.state = 'seated'; u.slot = sl; sl.sled = s; s.position.set(0, sl.y, SEAT_Z); s.quaternion.identity(); u.q = SEAT_Q; u.cartIdx = -1; u.everSeated = true; u.diseng = false; u.holders = []; u.anim = null;
+    u.screws.forEach(sc => { sc.removed = false; sc.g.visible = true; sc.type = u.screwType; sc.driven = true; sc.prog = 1; sc.damaged = false; sc.g.position.z = SL.D / 2 + 0.003; sc.res = { ok: true, tq: 1.2, ang: 560, id: u.tag + ' #' + sc.seq }; }); });
+  plugs.filter(p => !p.userData.jumper).forEach(p => { const u = p.userData, P = portOf(u.slotId, u.want); if (P) qLatch(p, P); });
+  Object.entries(S.plan).filter(([k]) => !isSw(k.split(' ')[0])).forEach(([a, v]) => { const hk = HOOKS.find(h => h.userData.color === v.color), A = makeJumper(v.color, hk), [ta, pa] = a.split(' '), [tb, pb] = v.peer.split(' '); qLatch(A, portOf(ta, pa)); qLatch(A.userData.mate, portOf(tb, pb)); });
+  rebuildTies(); lift.position.copy(LIFT_HOME);
+  ccReset('repair'); CC.cc.forEach(c => { c.st = 'bay'; c.tq = 'full'; c.cover = false; }); CCG.forEach(c => { c.g.position.copy(c.bay); c.cov.visible = false; }); CC.xb.forEach(x => { x.st = 'on'; x.tq = true; }); XBG.forEach(x => x.g.position.copy(x.bay)); CC.lt = { st: 'on', tq: true }; LTG.g.position.copy(LTG.bay);
+  Object.assign(R5, { faults: [], bad: new Set(), evid: {}, parts: [], acts: [], extra: [], safe: [], chg: 0, fw: {}, bios: {}, prof: {}, valve: { L: true, R: true }, flap: {}, script: [], run: 0, press: -1, link: -1, diag: -1, findings: [] });
+  sleds.forEach(s => { const T = s.userData.tag; R5.fw[T] = FW_OK; R5.bios[T] = 'ok'; R5.prof[T] = 'liquid'; });
+}
+// the fault catalog: each one breaks the rack in a way the trainee can find and fix with the tools
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const R5_FAULTS = [
+  { k: 'pins', cat: 'cc', mk() { const i = Math.floor(Math.random() * 4); if (R5.ccUsed.has(i)) return null; R5.ccUsed.add(i); CC.cc[i].pins = 'bent'; R5.bad.add('cc:' + i); return { tgt: 'CC' + (i + 1), part: 'cc:' + i, cause: X2(`CC${i + 1}: bent pins on the float connector`, `CC${i + 1}: pines doblados en el conector flotante`), fixed: () => CC.cc[i].pins === 'ok' && CC.cc[i].st === 'bay' && CC.cc[i].tq === 'full' && !CC.cc[i].cover }; } },
+  { k: 'cover', cat: 'cc', mk() { const i = Math.floor(Math.random() * 4); if (R5.ccUsed.has(i)) return null; R5.ccUsed.add(i); CC.cc[i].cover = true; CCG[i].cov.visible = true; return { tgt: 'CC' + (i + 1), cause: X2(`CC${i + 1}: dust cover left on`, `CC${i + 1}: tapa de polvo olvidada`), fixed: () => !CC.cc[i].cover }; } },
+  { k: 'seat', cat: 'cc', mk() { const s = pick(sleds), T = s.userData.tag; if (R5.trayUsed.has(T)) return null; R5.trayUsed.add(T); trayShift(s, 0.012); s.userData.half = true; return { tgt: T, cause: X2(`${T}: not fully seated, blind-mate open`, `${T}: no asentado del todo, blind-mate abierto`), fixed: () => !s.userData.half && !s.userData.diseng }; } },
+  { k: 'qdOpen', cat: 'cool', mk() { const p = pick(plugs.filter(q => q.userData.fam === 'qd' && !R5.plugUsed.has(q))); if (!p) return null; R5.plugUsed.add(p); qLatch(p, p.userData.port, 'partial'); return { tgt: p.userData.label, cause: X2(`${p.userData.label}: coupling not clicked`, `${p.userData.label}: acople sin click`), fixed: () => corrPlug(p) }; } },
+  { k: 'hoseSwap', cat: 'cool', mk() { const s = pick(sleds.filter(x => !R5.trayUsed.has(x.userData.tag))); if (!s) return null; const T = s.userData.tag, b = plugAt(T, 'QB'), r = plugAt(T, 'QR'); if (!b || !r || R5.plugUsed.has(b) || R5.plugUsed.has(r)) return null; R5.plugUsed.add(b); R5.plugUsed.add(r); const Pb = b.userData.port, Pr = r.userData.port; qLatch(b, Pr); qLatch(r, Pb); return { tgt: T, cause: X2(`${T}: blue and red hoses crossed`, `${T}: mangueras azul y roja cruzadas`), fixed: () => corrPlug(b) && corrPlug(r) }; } },
+  { k: 'hoseLeak', cat: 'cool', mk() { const p = pick(plugs.filter(q => q.userData.fam === 'qd' && !R5.plugUsed.has(q))); if (!p) return null; R5.plugUsed.add(p); const key = 'hose:' + p.userData.label; R5.bad.add(key); return { tgt: p.userData.label, part: key, cause: X2(`${p.userData.label}: cracked hose`, `${p.userData.label}: manguera estrellada`), fixed: () => !R5.bad.has(key) && corrPlug(p) }; } },
+  { k: 'maniLeak', cat: 'cool', mk() { if (R5.maniUsed) return null; R5.maniUsed = true; const sd = pick(['L', 'R']), key = 'mani:' + sd; R5.bad.add(key); return { tgt: sd === 'L' ? 'Supply manifold' : 'Return manifold', part: key, cause: X2(`${sd === 'L' ? 'Supply (blue)' : 'Return (red)'} manifold: leak at a weld`, `Manifold de ${sd === 'L' ? 'suministro (azul)' : 'retorno (rojo)'}: fuga en una soldadura`), fixed: () => !R5.bad.has(key) && R5.valve[sd] }; } },
+  { k: 'trayLeak', cat: 'cool', mk() { const s = pick(sleds.filter(x => !R5.trayUsed.has(x.userData.tag))); if (!s) return null; const T = s.userData.tag; R5.trayUsed.add(T); const key = 'tray:' + T; R5.bad.add(key); return { tgt: T, part: key, cause: X2(`${T}: leak inside the server (cold plate)`, `${T}: fuga dentro del server (cold plate)`), fixed: () => !R5.bad.has(key) && plugsOf(T).every(corrPlug) }; } },
+  { k: 'dataSwap', cat: 'cable', mk() { const s = pick(sleds.filter(x => !R5.trayUsed.has(x.userData.tag))); if (!s) return null; const T = s.userData.tag, a = plugAt(T, 'P1'), b = plugAt(T, 'P2'); if (!a || !b || R5.plugUsed.has(a) || R5.plugUsed.has(b)) return null; R5.plugUsed.add(a); R5.plugUsed.add(b); const Pa = a.userData.port, Pb = b.userData.port; qLatch(a, Pb); qLatch(b, Pa); return { tgt: T, cause: X2(`${T}: P1 and P2 cables swapped`, `${T}: cables P1 y P2 cruzados`), fixed: () => corrPlug(a) && corrPlug(b) }; } },
+  { k: 'cableOpen', cat: 'cable', mk() { const p = pick(plugs.filter(q => ['net', 'fib'].includes(q.userData.fam) && !R5.plugUsed.has(q))); if (!p) return null; R5.plugUsed.add(p); qLatch(p, p.userData.port, 'partial'); return { tgt: p.userData.label, cause: X2(`${p.userData.label}: connector not clicked`, `${p.userData.label}: conector sin click`), fixed: () => corrPlug(p) }; } },
+  { k: 'pwrOpen', cat: 'cable', mk() { const p = pick(plugs.filter(q => q.userData.fam === 'pwr' && !R5.plugUsed.has(q))); if (!p) return null; R5.plugUsed.add(p); qLatch(p, p.userData.port, 'partial'); return { tgt: p.userData.label, cause: X2(`${p.userData.label}: power cord loose`, `${p.userData.label}: cable de poder flojo`), fixed: () => corrPlug(p) }; } },
+  { k: 'jmpColor', cat: 'cable', mk() { const j = pick(plugs.filter(q => q.userData.jumper && q.userData.port && !isSw(q.userData.port.sled.userData.tag) && !R5.plugUsed.has(q))); if (!j) return null; const m = j.userData.mate, Pa = j.userData.port, Pb = m.userData.port, col = pick(JCOL.filter(c => c !== j.userData.color));
+    R5.plugUsed.add(j); R5.plugUsed.add(m); [j, m].forEach(q => { const P = q.userData.port; P.occupant = null; q.userData.port = null; }); rackRoot.remove(j); rackRoot.remove(m); if (j.userData.cable) rackRoot.remove(j.userData.cable); plugs.splice(plugs.indexOf(j), 1); plugs.splice(plugs.indexOf(m), 1);
+    const A = makeJumper(col, HOOKS.find(h => h.userData.color === col)); qLatch(A, Pa); qLatch(A.userData.mate, Pb); const key = Pa.sled.userData.tag + ' ' + Pa.name;
+    return { tgt: key, cause: X2(`${key}: ${col.toUpperCase()} link cable where the plan says ${S.plan[key].color.toUpperCase()}`, `${key}: cable de enlace ${JES[col]} donde el plan dice ${JES[S.plan[key].color]}`), fixed: () => jmpOk(Pa) && jmpOk(Pb) }; } },
+  { k: 'cableBad', cat: 'cable', mk() { const p = pick(plugs.filter(q => ['net', 'fib'].includes(q.userData.fam) && !R5.plugUsed.has(q))); if (!p) return null; R5.plugUsed.add(p); const key = 'cable:' + p.userData.label; R5.bad.add(key); return { tgt: p.userData.label, part: key, cause: X2(`${p.userData.label}: damaged cable, intermittent (crushed in the routing)`, `${p.userData.label}: cable danado, intermitente (aplastado en el ruteo)`), fixed: () => !R5.bad.has(key) && corrPlug(p) }; } },
+  { k: 'screwOut', cat: 'torque', mk() { const s = pick(sleds), sc = pick(s.userData.screws); if (R5.scrUsed.has(sc)) return null; R5.scrUsed.add(sc); sc.removed = true; sc.g.visible = false; sc.driven = false; sc.type = null; sc.res = null; return { tgt: s.userData.tag + ' #' + sc.seq, cause: X2(`${s.userData.tag} screw #${sc.seq} missing`, `${s.userData.tag} tornillo #${sc.seq} faltante`), fixed: () => !sc.removed && sc.driven && sc.res && sc.res.ok }; } },
+  { k: 'screwNok', cat: 'torque', mk() { const s = pick(sleds), sc = pick(s.userData.screws); if (R5.scrUsed.has(sc)) return null; R5.scrUsed.add(sc); sc.res = { ok: false, tq: 0.42, ang: 1400, id: s.userData.tag + ' #' + sc.seq }; return { tgt: sc.res.id, cause: X2(`${sc.res.id}: screw under torque (stripped)`, `${sc.res.id}: tornillo sin torque (barrido)`), fixed: () => !sc.removed && sc.driven && sc.res && sc.res.ok }; } },
+  { k: 'xbLoose', cat: 'torque', mk() { const j = Math.floor(Math.random() * 3); if (R5.xbUsed) return null; R5.xbUsed = true; CC.xb[j].tq = false; return { tgt: 'XB' + (j + 1), cause: X2(`Cross bar ${j + 1}: screws not torqued`, `Cross bar ${j + 1}: tornillos sin torque`), fixed: () => CC.xb[j].st === 'on' && CC.xb[j].tq }; } },
+  { k: 'ltLoose', cat: 'torque', mk() { if (R5.ltUsed) return null; R5.ltUsed = true; CC.lt.tq = false; return { tgt: 'Leak tray', cause: X2('Leak tray: screws not torqued', 'Leak tray: tornillos sin torque'), fixed: () => CC.lt.tq }; } },
+  { k: 'fwOld', cat: 'sw', mk() { const T = pick(sleds).userData.tag; if (R5.swUsed.has(T)) return null; R5.swUsed.add(T); R5.fw[T] = FW_OLD; return { tgt: T, cause: X2(`${T}: firmware ${FW_OLD}, required ${FW_OK}`, `${T}: firmware ${FW_OLD}, se requiere ${FW_OK}`), fixed: () => R5.fw[T] === FW_OK }; } },
+  { k: 'bios', cat: 'sw', mk() { const T = pick(sleds).userData.tag; if (R5.swUsed.has(T)) return null; R5.swUsed.add(T); R5.bios[T] = 'bad'; return { tgt: T, cause: X2(`${T}: corrupt BIOS image, needs reflash`, `${T}: imagen de BIOS corrupta, necesita reflash`), fixed: () => R5.bios[T] === 'ok' }; } },
+  { k: 'profile', cat: 'sw', mk() { const T = pick(sleds).userData.tag; if (R5.swUsed.has(T)) return null; R5.swUsed.add(T); R5.prof[T] = 'air'; return { tgt: T, cause: X2(`${T}: cooling profile set to AIR`, `${T}: perfil de enfriamiento en AIRE`), fixed: () => R5.prof[T] === 'liquid' }; } },
+];
+const R5_CAT = { cc: X2('Cartridge and pins', 'Cartucho y pines'), cool: X2('Cooling and leaks', 'Enfriamiento y fugas'), cable: X2('Cables and connections', 'Cables y conexiones'), torque: X2('Torque and screws', 'Torque y tornillos'), sw: X2('Software', 'Software') };
+function r5Inject(n) {
+  Object.assign(R5, { ccUsed: new Set(), trayUsed: new Set(), plugUsed: new Set(), scrUsed: new Set(), swUsed: new Set(), maniUsed: false, xbUsed: false, ltUsed: false });
+  let guard = 0; const used = new Set();
+  while (R5.faults.length < n && guard++ < 200) { const F = pick(R5_FAULTS); if (used.has(F.k) && Math.random() < 0.8) continue; const f = F.mk(); if (f) { used.add(F.k); R5.faults.push(Object.assign({ k: F.k, cat: F.cat }, f)); } }
+  rebuildTies(); plugs.forEach(p => { p.userData.ckey = null; updateCable(p); });
+}
+// ---------- the test script: symptoms by subsystem, never the cause ----------
+function r5Lines() {
+  const L = [], es = LANG === 'es', X = X2, ts = () => { const d = new Date(R5.t0.getTime() + S.clock * 1000); return d.toTimeString().slice(0, 8); };
+  const add = (sys, en, esT, bad) => L.push({ t: ts(), sys, txt: X(en, esT), bad });
+  add('POST', `Rack HELIOS-${R5.sn}: power-on self test, 8 servers`, `Rack HELIOS-${R5.sn}: auto prueba de encendido, 8 servers`);
+  sleds.forEach(s => { const T = s.userData.tag, pw = plugsOf(T).filter(p => p.userData.fam === 'pwr');
+    if (pw.some(p => p.userData.state !== 'latched')) add('BMC', `${T}: PSU input lost (${pw.filter(p => p.userData.state !== 'latched').length} of ${pw.length})`, `${T}: sin entrada en PSU (${pw.filter(p => p.userData.state !== 'latched').length} de ${pw.length})`, true);
+    if (R5.bios[T] === 'bad') add('BMC', `${T}: POST halted, error 0x5A (BIOS)`, `${T}: POST detenido, error 0x5A (BIOS)`, true);
+    if (R5.fw[T] !== FW_OK) add('BMC', `${T}: firmware ${R5.fw[T]} - fleet baseline ${FW_OK}`, `${T}: firmware ${R5.fw[T]} - base de la flota ${FW_OK}`, true);
+    if (R5.prof[T] !== 'liquid') add('BMC', `${T}: fans at 100%, inlet 41 C`, `${T}: ventiladores al 100%, entrada 41 C`, true);
+    const b = plugsOf(T).filter(p => p.userData.fam === 'qd'); if (b.some(p => p.userData.state === 'latched' && p.userData.port && p.userData.port.color !== p.userData.color)) add('BMC', `${T}: cold plate delta T inverted, GPU 92 C`, `${T}: delta T de cold plate invertido, GPU 92 C`, true);
+    if (s.userData.half || s.userData.diseng) add('ARC', `${T}: 0 of 4 scale-up lanes trained`, `${T}: 0 de 4 lanes de scale-up entrenados`, true); });
+  const lk = r5Link(true); lk.res.forEach(r => add(r.sys || 'ARC', r.en, r.es, true));
+  const pr = r5Press(true); if (!pr.pass) add('LEAK', 'Pressure decay: FAIL, 2100 mbar/s', 'Decaimiento de presion: FALLA, 2100 mbar/s', true);
+  if (r5Wet()) add('LEAK', 'Leak tray sensor: WET', 'Sensor del leak tray: MOJADO', true);
+  sleds.forEach(s => s.userData.screws.forEach(sc => { if (sc.removed) add('MES', `${s.userData.tag} screw #${sc.seq}: no torque record`, `${s.userData.tag} tornillo #${sc.seq}: sin registro de torque`, true); else if (sc.res && !sc.res.ok) add('MES', `${sc.res.id}: ${sc.res.tq.toFixed(2)} Nm, ${sc.res.ang} deg NOK`, `${sc.res.id}: ${sc.res.tq.toFixed(2)} Nm, ${sc.res.ang} grados NOK`, true); }));
+  CC.xb.forEach((x, j) => { if (!x.tq) add('MES', `Cross bar ${j + 1}: no torque record`, `Cross bar ${j + 1}: sin registro de torque`, true); });
+  if (!CC.lt.tq) add('MES', 'Leak tray: no torque record', 'Leak tray: sin registro de torque', true);
+  if (L.filter(l => l.bad).length === 0) add('DONE', 'All tests PASS', 'Todas las pruebas PASAN');
+  return L;
+}
+const r5Wet = () => r5Leaks().length > 0;
+function r5Leaks() { const L = []; R5.bad.forEach(k => { if (/^(hose|mani|tray):/.test(k)) L.push(k); }); plugs.filter(p => p.userData.fam === 'qd' && p.userData.state === 'partial').forEach(p => L.push('qd:' + p.userData.label)); return L; }
+// connection test in level 5: what the switch sees, no cause
+function r5Link(script) {
+  const res = []; let n = 0; const X = (en, es, sys) => res.push({ en, es, sys });
+  const ccOf = col => JCOL.indexOf(col);
+  sleds.forEach(s => { const u = s.userData, T = u.tag, dead = u.half || u.diseng;
+    u.ports.filter(P => !['qd'].includes(P.fam)).forEach(P => { n++; const o = P.occupant, id = T + ' ' + P.name;
+      if (dead && P.fam === 'jmp') return;
+      if (P.fam === 'pwr') return;
+      if (!o || o.userData.state !== 'latched') { X(`${id}: no link`, `${id}: sin enlace`); return; }
+      if (o.userData.jumper) { const m = o.userData.mate, mp = m.userData.port, pl = S.plan[id]; if (!pl || m.userData.state !== 'latched' || !mp) { X(`${id}: no link`, `${id}: sin enlace`); return; }
+        if (isSw(T)) return; // each link cable once, from the server side
+        if (!jmpOk(P)) { X(`${id} <-> ${mp.sled.userData.tag} ${mp.name}: lane map mismatch`, `${id} <-> ${mp.sled.userData.tag} ${mp.name}: mapa de lanes no coincide`); return; }
+        const k = ccOf(pl.color), c = CC.cc[k]; if (c && c.cover) { X(`${id} <-> ${pl.peer}: no link`, `${id} <-> ${pl.peer}: sin enlace`); return; }
+        if (c && c.pins === 'bent') { X(`${id} <-> ${pl.peer}: CRC errors 3.1e-6 (limit 1e-12)`, `${id} <-> ${pl.peer}: errores CRC 3.1e-6 (limite 1e-12)`); return; }
+        return; }
+      if (o.userData.want !== P.name || o.userData.slotId !== T) { X(`${id}: link up, peer mismatch`, `${id}: enlace arriba, par equivocado`); return; }
+      if (R5.bad.has('cable:' + o.userData.label)) { if (script) X(`${id}: link flapped ${17 + (R5.sn % 30)} times in 24 h`, `${id}: el enlace se cayo ${17 + (R5.sn % 30)} veces en 24 h`); else if (Math.random() < 0.6) X(`${id}: link dropped during the test`, `${id}: el enlace se cayo durante la prueba`); }
+    }); });
+  return { pass: res.length === 0, res: res.map(r => Object.assign(X2(r.en, r.es), { sys: r.sys })), n };
+}
+function r5Press(script) {
+  const res = []; const fail = (en, es) => res.push(X2(en, es));
+  if (!R5.valve.L || !R5.valve.R) fail('No supply: a facility valve is closed', 'Sin suministro: una valvula de la instalacion esta cerrada');
+  sleds.forEach(s => { const T = s.userData.tag, q = plugsOf(T).filter(p => p.userData.fam === 'qd');
+    if (q.some(p => p.userData.state !== 'latched') || q.some(p => R5.bad.has('hose:' + p.userData.label)) || R5.bad.has('tray:' + T)) fail(`Loop ${T}: leak rate 2100 mbar/s`, `Circuito ${T}: fuga 2100 mbar/s`);
+    else if (s.userData.ports.filter(P => P.fam === 'qd').some(P => !P.occupant)) fail(`Loop ${T}: open, no flow`, `Circuito ${T}: abierto, sin flujo`); });
+  ['L', 'R'].forEach(sd => { if (R5.bad.has('mani:' + sd)) fail(`${sd === 'L' ? 'Supply' : 'Return'} manifold: leak rate 900 mbar/s with every loop`, `Manifold de ${sd === 'L' ? 'suministro' : 'retorno'}: fuga 900 mbar/s con todos los circuitos`); });
+  return { pass: res.length === 0, res };
+}
+// ---------- the tools on a part ----------
+function r5Find(key, en, es, bad) { R5.findings.unshift({ t: S.clock, key, txt: X2(en, es), bad }); R5.findings.length = Math.min(R5.findings.length, 40); if (bad) R5.evid[key] = S.clock; else if (!(key in R5.evid)) R5.evid[key] = -1; logEv('tool', { id: key, bad: !!bad }); (bad ? SND.bad : SND.tick)(); mainP.dirty = sideP.dirty = true; }
+function r5Replace(key, cost, what) {
+  const good = !R5.bad.has(key); R5.parts.push({ key, what, cost, good, t: S.clock, evid: R5.evid[key] != null && R5.evid[key] >= 0 }); R5.bad.delete(key); r5Chg(); SND.seat(); logEv('replace', { id: key, nff: good });
+  hint(good ? X2(`${what} replaced. The old one was good: no fault found.`, `${what} reemplazado. El anterior estaba bien: sin falla.`) : X2(`${what} replaced.`, `${what} reemplazado.`));
+}
+function r5Tool(key, obj) {
+  const tool = S.tool, [kind, id] = key.split(':');
+  if (kind === 'cc') { const i = +id, c = CC.cc[i], n = 'CC' + (i + 1);
+    if (tool === 'loupe') { if (!allTraysOut()) { r5Find(key, `${n}: the pins are behind the servers. Disengage every server and switch first (SOP 6.1).`, `${n}: los pines estan detras de los servers. Primero desacopla todos los servers y switches (SOP 6.1).`); return; }
+      if (c.cover) return r5Find(key, `${n}: the yellow dust cover is still on the connector.`, `${n}: la tapa de polvo amarilla sigue en el conector.`, true);
+      if (c.pins === 'bent') return r5Find(key, `${n}: bent pins in row 7 of the float connector.`, `${n}: pines doblados en la fila 7 del conector flotante.`, true);
+      return r5Find(key, `${n}: pins straight and clean.`, `${n}: pines derechos y limpios.`); }
+    if (tool === 'leak') return r5Find(key, `${n}: dry (no coolant in a cartridge).`, `${n}: seco (un cartucho no lleva refrigerante).`);
+    if (tool === 'replace') {
+      if (!allTraysOut()) { ccDef('safe', n, 'Disengage every server and switch before you take a cartridge out (SOP 6.1).', 'Desacopla todos los servers y switches antes de sacar un cartucho (SOP 6.1).'); return; }
+      if (CC.xb.some(x => x.st === 'on')) { block(X2('Take the three cross bars off first (SOP 6.2).', 'Primero quita los tres cross bars (SOP 6.2).')); return; }
+      if (!c.hooked) { block(X2(`${n} is 48 kg: hook the crane on its lift ring first (Hand tool).`, `${n} pesa 48 kg: primero engancha la grua en su anillo (herramienta Mano).`)); return; }
+      c.st = 'moving'; ccAnim(CCG[i].g, ccStagePos(i), 1.6, () => { r5Replace(key, PART_COST.cc, n); c.pins = 'ok'; c.cover = true; CCG[i].cov.visible = true; c.tq = 'none'; c.hooked = true; ccAnim(CCG[i].g, ccHungPos(i), 1.2, () => { c.st = 'hung'; hint(X2(`New ${n} on the crane: both handles to guide it in. It comes with its dust cover.`, `${n} nuevo en la grua: las dos asas para meterlo. Viene con su tapa de polvo.`)); }); }); return; } }
+  if (kind === 'tray') { const T = id, s = trayOf(T), u = s.userData, cost = PART_COST[u.kind] || 14000;
+    if (tool === 'loupe') return u.half ? r5Find(key, `${T}: the latch is not clicked, it sits 3 mm out.`, `${T}: el latch no tiene click, esta 3 mm afuera.`, true) : r5Find(key, `${T}: seated and latched.`, `${T}: asentado y con latch.`);
+    if (tool === 'leak') return R5.bad.has(key) ? r5Find(key, `${T}: moisture inside the server, at the cold plate.`, `${T}: humedad dentro del server, en el cold plate.`, true) : r5Find(key, `${T}: dry inside.`, `${T}: seco por dentro.`);
+    if (tool === 'replace') {
+      if (plugsOf(T).some(p => ['latched', 'partial'].includes(p.userData.state)) || u.ports.some(P => P.fam === 'jmp' && P.occupant)) { block(X2(`Disconnect every cable, power cord, link cable and coupling of ${T} first.`, `Primero desconecta todos los cables, poder, enlaces y acoples de ${T}.`)); return; }
+      u.half = false; const z0 = s.position.z; s.userData.anim = null;
+      ccAnim(s, new THREE.Vector3(0, s.position.y, z0 + 0.6), 1.0, () => { r5Replace(key, cost, T); R5.fw[T] = FW_OLD; R5.bios[T] = 'ok'; R5.prof[T] = 'liquid'; u.diseng = false; ccAnim(s, new THREE.Vector3(0, s.position.y, SEAT_Z), 1.0, () => { hint(X2(`New ${T} in. It comes with the factory firmware: check the console.`, `${T} nuevo adentro. Viene con el firmware de fabrica: revisa la consola.`)); }); }); return; } }
+  if (kind === 'mani') { const sd = id, n = sd === 'L' ? X2('Supply manifold', 'Manifold de suministro') : X2('Return manifold', 'Manifold de retorno');
+    if (tool === 'leak') return R5.bad.has(key) ? r5Find(key, `${n.en}: drops at a weld, halfway up.`, `${n.es}: gotas en una soldadura, a media altura.`, true) : r5Find(key, `${n.en}: dry.`, `${n.es}: seco.`);
+    if (tool === 'loupe') return r5Find(key, `${n.en}: no visible damage.`, `${n.es}: sin dano visible.`);
+    if (tool === 'replace') { if (R5.valve[sd]) { R5.safe.push(X2(`${n.en} replaced with its valve open: coolant spill`, `${n.es} cambiado con su valvula abierta: derrame de refrigerante`)); defect('cc', key, null, R5.safe[R5.safe.length - 1]); block(X2('Coolant spill! Close the facility valve before you open the manifold.', 'Derrame de refrigerante! Cierra la valvula antes de abrir el manifold.')); return; }
+      r5Replace(key, PART_COST.mani, n.en); return; } }
+  if (kind === 'lt') { return r5Wet() ? r5Find('lt', 'Leak tray sensor WET: there is a leak above it.', 'Sensor del leak tray MOJADO: hay una fuga arriba.', true) : r5Find('lt', 'Leak tray dry.', 'Leak tray seco.'); }
+  if (kind === 'plug') { const p = obj, u = p.userData, L = u.label || ('LINK ' + u.color), k2 = (u.fam === 'qd' ? 'hose:' : 'cable:') + L;
+    if (tool === 'tester') { if (u.fam === 'qd') return r5Find(k2, `${L}: this is a coolant hose, use the leak detector.`, `${L}: es una manguera, usa el detector de fugas.`);
+      return R5.bad.has(k2) ? r5Find(k2, `${L}: FAIL, opens when flexed (crushed at 1.8 m).`, `${L}: FALLA, se abre al flexionar (aplastado a 1.8 m).`, true) : r5Find(k2, `${L}: PASS, continuity and loss OK.`, `${L}: PASA, continuidad y perdida OK.`); }
+    if (tool === 'leak') { if (u.fam !== 'qd') return r5Find(k2, `${L}: dry.`, `${L}: seco.`);
+      if (R5.bad.has(k2)) return r5Find(k2, `${L}: drops on the hose, crack near the crimp.`, `${L}: gotas en la manguera, grieta cerca del crimp.`, true);
+      if (u.state === 'partial') return r5Find('qd:' + L, `${L}: wet at the coupling, it is not fully clicked.`, `${L}: mojado en el acople, no tiene click completo.`, true);
+      return r5Find(k2, `${L}: dry.`, `${L}: seco.`); }
+    if (tool === 'loupe') return u.state === 'partial' ? r5Find('qd:' + L, `${L}: the connector sits out, no click.`, `${L}: el conector esta afuera, sin click.`, true) : r5Find(k2, `${L}: clicked.`, `${L}: con click.`);
+    if (tool === 'replace') { if (['latched', 'partial'].includes(u.state)) { block(X2(`Unplug ${L} first, then replace it.`, `Primero desconecta ${L} y luego cambialo.`)); return; }
+      if (u.fam === 'qd' && pwrOn(u.slotId)) { R5.safe.push(X2(`${L} replaced with ${u.slotId} powered`, `${L} cambiada con ${u.slotId} encendido`)); defect('cc', k2, null, R5.safe[R5.safe.length - 1]); }
+      r5Replace(k2, PART_COST[u.fam === 'qd' ? 'hose' : u.fam] || 85, L); return true; }
+    return false; }
+}
+// ---------- level 5 module ----------
+const R5_STD = n => (6 + 5 * n) * 60;
+const R5_ACTS = []; // tray levers and tray, manifold and valve targets: built once, shown in level 5 only
+const r5Group = new THREE.Group(); rackRoot.add(r5Group); r5Group.visible = false;
+{ const lv = new THREE.MeshStandardMaterial({ color: '#ff8a1f', roughness: 0.5 });
+  ['L', 'R'].forEach(sd => { const x = (sd === 'L' ? -1 : 1) * 0.256;
+    mkAct(r5Group, 0.05, 1.5, 0.07, new THREE.Vector3(x, 1.25, -0.405), { name: 'mani', can: () => S.module === REPAIR && ['leak', 'loupe', 'replace'].includes(S.tool), run: () => r5Tool('mani:' + sd) });
+    const vh = box(0.07, 0.012, 0.012, lv); vh.position.set(x, 2.2, -0.45); r5Group.add(vh); R5_ACTS.push(vh);
+    mkAct(r5Group, 0.09, 0.05, 0.05, new THREE.Vector3(x, 2.2, -0.45), { name: 'valve', can: () => S.module === REPAIR && S.tool === 'hand', run: () => { R5.valve[sd] = !R5.valve[sd]; vh.rotation.z = R5.valve[sd] ? 0 : Math.PI / 2; vh.material = R5.valve[sd] ? lv : M.red; SND.latch(); pop(actW(vh), R5.valve[sd] ? 'VALVE OPEN' : 'VALVE CLOSED'); logEv('valve', { id: sd, open: R5.valve[sd] }); r5Chg(); } });
+    const vl = mkLabel(0.12, 0.02, 300, sd === 'L' ? 'SUPPLY VALVE' : 'RETURN VALVE', { bg: '#1c1f23', col: '#ffd27a' }); vl.rotation.y = Math.PI; vl.position.set(x, 2.25, -0.47); r5Group.add(vl); }); }
+const R5_TRAY = [];
+function r5TrayActs() {
+  R5_TRAY.splice(0).forEach(m => m.parent && m.parent.remove(m)); ACTS.splice(0, ACTS.length, ...ACTS.filter(a => !a.userData.r5tray));
+  sleds.forEach(s => { const u = s.userData, T = u.tag, h = u.H;
+    const lever = box(0.02, Math.min(0.03, h * 0.6), 0.02, new THREE.MeshStandardMaterial({ color: '#ff8a1f', roughness: 0.5 })); lever.position.set(-SL.W / 2 + 0.012, 0, SL.D / 2 + 0.012); s.add(lever); R5_TRAY.push(lever);
+    const a = mkAct(s, 0.04, Math.max(0.03, h * 0.8), 0.04, new THREE.Vector3(-SL.W / 2 + 0.012, 0, SL.D / 2 + 0.012), { name: 'lever', can: () => S.module === REPAIR && S.tool === 'hand' && !s.userData.anim, run: () => r5Lever(s) }); a.userData.r5tray = true; R5_TRAY.push(a);
+    const b = mkAct(s, SL.W * 0.4, Math.max(0.03, h * 0.7), 0.02, new THREE.Vector3(0.02, 0, SL.D / 2 + 0.004), { name: 'tray', can: () => S.module === REPAIR && ['loupe', 'leak', 'replace'].includes(S.tool), run: () => r5Tool('tray:' + T) }); b.userData.r5tray = true; R5_TRAY.push(b); });
+}
+function r5Lever(s) {
+  const u = s.userData, T = u.tag;
+  if (u.half) { trayShift(s, -0.012); u.half = false; SND.seat(); pop(actW(s), T + ' CLICK'); logEv('engage', { id: T }); r5Chg(); return; }
+  if (!u.diseng) { if (pwrOn(T)) { R5.safe.push(X2(`${T} disengaged with power connected`, `${T} desacoplado con poder conectado`)); defect('cc', T, null, R5.safe[R5.safe.length - 1]); hint(X2(`Power still on ${T}: unplug PWR before you disengage a server.`, `${T} sigue con poder: desconecta PWR antes de desacoplar un server.`)); }
+    trayShift(s, 0.03); u.diseng = true; SND.tick(); pop(actW(s), T + ' OUT 30 mm'); logEv('disengage', { id: T }); r5Chg(); return; }
+  if (CC.cc.some(c => c.cover)) { R5.safe.push(X2(`${T} engaged with a dust cover on a cartridge`, `${T} acoplado con una tapa de polvo en un cartucho`)); defect('cc', T, null, R5.safe[R5.safe.length - 1]); block(X2('A cartridge still has its dust cover: take it off before the servers go back in.', 'Un cartucho sigue con su tapa de polvo: quitala antes de volver a meter los servers.')); return; }
+  if (CC.cc.some(c => c.st !== 'bay' || c.tq !== 'full') || CC.xb.some(x => x.st !== 'on' || !x.tq)) { block(X2('Cartridges, cross bars and torque complete before the servers go back in.', 'Cartuchos, cross bars y torque completos antes de volver a meter los servers.')); return; }
+  trayShift(s, -0.03); u.diseng = false; SND.seat(); pop(actW(s), T + ' CLICK'); logEv('engage', { id: T }); r5Chg();
+}
+const REPAIR = {
+  title() { return tx(X2('Level 5 - Repair: rack with faults', 'Nivel 5 - Reparacion: rack con fallas')); }, phase: 'name',
+  enter() {
+    resetWorld({ work: fullWork(), full: true, preseat: true, screwsDone: true, lvl: 5 });
+    r5Build(); this.n = 1 + Math.floor(Math.random() * 5); R5.sn = 4000 + Math.floor(Math.random() * 999); R5.t0 = new Date(); r5Inject(this.n); r5TrayActs();
+    sleds.forEach(s => s.userData.screws.forEach(sc => { if (sc.g.userData.num) sc.g.userData.num.visible = false; }));
+    r5Group.visible = true; ccStage.visible = true; R5.valve = { L: true, R: true };
+    S.esd = { worn: false, inp: null }; S.firstTouchEsd = null; S.tool = 'hand'; S.press = { state: 'idle', t: 0, res: [], firstPass: null }; S.link = { state: 'idle', t: 0, res: [], sig: '' };
+    R5.script = r5Lines(); R5.run = 1;
+    this.phase = S.operator ? 'brief' : 'name'; this.kb = ''; this.t = 0; this.tab = 'script'; this.res = null; mainP.dirty = sideP.dirty = true;
+  },
+  exit() { r5Group.visible = false; ccStage.visible = false; runClock(0, 1, false); S.tool = 'hand'; },
+  start() { this.phase = 'run'; this.t = 0; S.clock = 0; S.log = []; R5.chg = 0; R5.sig = null; R5.t0 = new Date(); REC.on = false; speak(SX2('Time is running.', 'El tiempo corre.')); },
+  update(dt) { if (this.phase === 'run') this.t += dt; runClock(this.t, R5_STD(this.n), this.phase === 'run'); ccUpdate(dt);
+    // every change on the rack (a plug, a screw, a tray) asks for a new retest
+    const sig = linkSig() + '|' + sleds.map(s => s.userData.screws.map(x => (x.removed ? 'r' : x.driven ? (x.res && x.res.ok ? 'o' : 'n') : 'u')).join('')).join('');
+    if (sig !== R5.sig) { if (R5.sig != null) r5Chg(); R5.sig = sig; }
+    if (this.diagT != null) { this.diagT -= dt; if (this.diagT <= 0) { this.diagT = null; R5.script = r5Lines(); R5.run++; if (!R5.script.some(l => l.bad)) R5.diag = R5.chg; SND[R5.script.some(l => l.bad) ? 'bad' : 'ok'](); logEv('diag', { pass: !R5.script.some(l => l.bad) }); sideP.dirty = mainP.dirty = true; } } },
+  allow(kind) { if (this.phase !== 'run') return this.phase === 'result' ? MSG.startAgain : MSG.startFirst; return true; },
+  toolHit(o) { if (this.phase !== 'run' || !['tester', 'leak', 'loupe', 'replace'].includes(S.tool)) return false; const u = o.userData; if (!u.plug) return false; touchPart(); r5Tool('plug:x', o); mainP.dirty = sideP.dirty = true; return true; },
+  onEvent(name, info) { if (name === 'press' && info && info.pass) R5.press = R5.chg; if (name === 'link' && info && info.pass) R5.link = R5.chg; },
+  checks() {
+    const X = X2, F = R5.faults, fx = F.filter(f => f.fixed()), parts = R5.parts, nff = parts.filter(p => p.good), noEv = parts.filter(p => !p.good && !p.evid), cost = parts.reduce((a, p) => a + p.cost, 0), nffCost = nff.reduce((a, p) => a + p.cost, 0);
+    const cons = R5.acts.filter(a => !a.need), safe = R5.safe.concat(CC.def.filter(d => d.k === 'safe').map(d => d.text)), esd = S.firstTouchEsd === true || (S.firstTouchEsd === null && S.esd.worn);
+    const last = R5.chg, rt = R5.diag === last && R5.press === last && R5.link === last && sleds.every(s => !s.userData.diseng && !s.userData.half), std = R5_STD(this.n);
+    const fmt = n => '$' + n.toLocaleString('en-US');
+    return [
+      ['diag', fx.length === F.length, X(`Faults found and fixed: ${fx.length} of ${F.length}`, `Fallas encontradas y reparadas: ${fx.length} de ${F.length}`)],
+      ['evid', !noEv.length, noEv.length ? X(`Replaced without a test that showed the failure first: ${noEv.length}`, `Cambiado sin una prueba que mostrara la falla antes: ${noEv.length}`) : X('Every replaced part was tested first (evidence before the spare)', 'Cada parte cambiada se probo antes (evidencia antes de la refaccion)')],
+      ['nff', !nff.length, nff.length ? X(`Good parts replaced (no fault found): ${nff.length}, ${fmt(nffCost)} of ${fmt(cost)} in spares`, `Partes buenas cambiadas (sin falla): ${nff.length}, ${fmt(nffCost)} de ${fmt(cost)} en refacciones`) : X(`No good part replaced. Spares used: ${fmt(cost)}`, `Ninguna parte buena cambiada. Refacciones usadas: ${fmt(cost)}`)],
+      ['cons', cons.length <= 1, X(`Console actions on healthy servers: ${cons.length}`, `Acciones de consola en servers sanos: ${cons.length}`)],
+      ['safe', esd && !safe.length, !esd ? X('First part touched without the ESD strap', 'Primera pieza sin pulsera ESD') : safe.length ? X('Safety or sequence: ' + tx(safe[0]) + (safe.length > 1 ? ` (+${safe.length - 1})` : ''), 'Seguridad o secuencia: ' + tx(safe[0]) + (safe.length > 1 ? ` (+${safe.length - 1})` : '')) : X('ESD, no power on cooling work, servers out before cartridge work, valve closed', 'ESD, sin poder al trabajar enfriamiento, servers fuera antes del cartucho, valvula cerrada')],
+      ['retest', rt, rt ? X('Retest after the last change: script, pressure and connection PASS', 'Retest despues del ultimo cambio: script, presion y conexion PASAN') : X('Retest missing after the last change (run the script, the pressure test and the connection test)', 'Falta el retest despues del ultimo cambio (corre el script, la prueba de presion y la de conexion)')],
+      ['time', this.t <= std, X(`Repair time ${fmtT(this.t)} / standard ${fmtT(std)} (${F.length} faults)`, `Tiempo de reparacion ${fmtT(this.t)} / estandar ${fmtT(std)} (${F.length} fallas)`)],
+    ];
+  },
+  finish() { inputs.forEach(i => pinchEnd(i)); const C = this.checks(), nOk = C.filter(c => c[1]).length; this.res = { C, nOk, pass: nOk === C.length }; this.phase = 'result'; SCORES.m6 = this.res.pass ? 'PASS' : `${nOk}/${C.length}`; runClock(0, 1, false); (this.res.pass ? SND.ok : SND.bad)(); mainP.dirty = sideP.dirty = true; },
+  ui(p) {
+    let y = BODY_Y + 4; const es = LANG === 'es';
+    if (this.phase === 'name') { FULL.ui.call(this, p); return; }
+    if (this.phase === 'brief') {
+      y = p.text(es ? 'Llega un rack Helios de prueba con 1 a 5 fallas al azar. El script de prueba (panel derecho) da sintomas, no causas. Diagnostica con las herramientas, repara en la secuencia del SOP y vuelve a probar todo.' : 'A Helios rack comes back from test with 1 to 5 random faults. The test script (right panel) gives symptoms, not causes. Diagnose with the tools, repair in the SOP sequence and test everything again.', 24, y, 24, '#e8eef4', 500, p.pxW - 48) + 10;
+      y = p.text(es ? 'Herramientas: Mano (latch de servers, valvulas, anillo de grua, cross bars, tapas), herramienta CC (punta y torque), lupa, probador de cable, detector de fugas, refaccion. Una refaccion sin prueba previa o una parte buena cambiada baja la calificacion.' : 'Tools: Hand (server latches, valves, crane ring, cross bars, covers), CC torque tool (bit and torque), loupe, cable tester, leak detector, spare part. A spare without a test first, or a good part replaced, lowers the score.', 24, y, 22, '#cfe0ee', 500, p.pxW - 48) + 10;
+      p.text((es ? 'Tiempo estandar: ' : 'Time standard: ') + (es ? '6 min + 5 min por falla' : '6 min + 5 min per fault'), 24, y, 26, '#7fd1ff', 800);
+      p.btn('fstart', 24, p.pxH - 170, 300, 74, t('start'), 'hi'); return; }
+    if (this.phase === 'run') {
+      y = toolBlock(p, y, TOOLS5) + 4;
+      p.text((es ? 'Cambios: ' : 'Changes: ') + R5.chg + '   ' + (es ? 'Refacciones: ' : 'Spares: ') + R5.parts.length + '   ESD ' + (S.esd.worn ? 'OK' : '-'), 24, y, 22, '#9fb3c4', 700); y += 34;
+      const f = R5.findings[0]; if (f) y = p.text((es ? 'Ultimo hallazgo: ' : 'Last finding: ') + tx(f.txt), 24, y, 22, f.bad ? '#ffc7c7' : '#d8f3e2', 700, p.pxW - 48) + 6;
+      p.btn('ffin', 24, p.pxH - 170, 300, 74, S.hold && S.hold.id === 'ffin' ? '' : t('finish'), 'hi'); if (S.hold && S.hold.id === 'ffin') { p.x.fillStyle = 'rgba(70,209,122,0.75)'; p.x.fillRect(24, p.pxH - 170, 300 * Math.min(1, S.hold.t / HOLD_T), 74); p.text(t('finish') + ' ' + Math.max(0, HOLD_T - S.hold.t).toFixed(1) + ' s', 40, p.pxH - 150, 30, '#fff', 800); }
+      p.text(tx(X2('Hold 3 s', 'Manten 3 s')), 340, p.pxH - 148, 22, '#9fb3c4', 600); return; }
+    const R = this.res;
+    p.text(R.pass ? (es ? 'APROBADO' : 'PASS') : (es ? 'NO APROBADO' : 'NOT PASSED'), 24, y, 38, R.pass ? C_OK : C_BAD, 900); p.text(`${R.nOk} / ${R.C.length}`, p.pxW - 190, y + 4, 32, '#fff', 800); y += 50;
+    R.C.forEach(c => { dot(p, 34, y + 11, c[1] ? C_OK : C_BAD, 8); y = p.text(tx(c[2]), 52, y, 20, c[1] ? '#d8f3e2' : '#ffc7c7', 600, p.pxW - 72) + 4; });
+    p.btn('rrep', 24, p.pxH - 150, 400, 60, es ? 'Descargar reporte (ZIP)' : 'Download report (ZIP)', 'sel'); p.btn('frestart', p.pxW - 304, p.pxH - 150, 280, 60, t('restart'), 'hi');
+  },
+  side(p) {
+    const es = LANG === 'es', tab = this.tab || 'script', tabs = [['script', es ? 'Script' : 'Script'], ['cons', es ? 'Consola' : 'Console'], ['tests', es ? 'Pruebas' : 'Tests'], ['find', this.phase === 'result' ? (es ? 'Causas' : 'Causes') : (es ? 'Hallazgos' : 'Findings')]];
+    tabs.forEach(([k, l], i) => p.btn('rt_' + k, 24 + i * 202, 8, 194, 46, l, tab === k ? 'hi' : ''));
+    let y = 70;
+    if (tab === 'script') {
+      y = p.text((es ? 'Script de prueba, corrida ' : 'Test script, run ') + R5.run + (this.diagT != null ? (es ? '  - corriendo...' : '  - running...') : ''), 24, y, 24, '#7fd1ff', 800) + 6;
+      p.btn('rdiag', p.pxW - 260, 62, 236, 46, es ? 'Correr script' : 'Run script', this.diagT != null || this.phase !== 'run' ? 'dis' : 'hi');
+      p.x.fillStyle = '#05090d'; p.x.fillRect(16, y, p.pxW - 32, p.pxH - y - 16); y += 8;
+      R5.script.slice(0, 26).forEach(l => { y = p.text(`${l.t} [${l.sys}] ${tx(l.txt)}`, 26, y, 19, l.bad ? '#ff9b9b' : '#8dffa8', 500, p.pxW - 52, 1.15) + 2; });
+      return; }
+    if (tab === 'cons') {
+      y = p.text(es ? 'Consola BMC: firmware, BIOS y perfil de enfriamiento por server' : 'BMC console: firmware, BIOS and cooling profile per server', 24, y, 22, '#7fd1ff', 800) + 8;
+      sleds.slice().sort((a, b) => slotById(b.userData.tag).u - slotById(a.userData.tag).u).forEach(s => { const T = s.userData.tag, ok = R5.fw[T] === FW_OK;
+        p.text(T, 24, y + 12, 22, '#fff', 800); p.text('FW ' + R5.fw[T], 110, y + 2, 18, ok ? '#bfe9cf' : '#ffc7c7', 600); p.text('BIOS ' + (R5.bios[T] === 'ok' ? 'OK' : 'ERR'), 110, y + 24, 18, R5.bios[T] === 'ok' ? '#bfe9cf' : '#ffc7c7', 600); p.text(R5.prof[T] === 'liquid' ? (es ? 'LIQUIDO' : 'LIQUID') : (es ? 'AIRE' : 'AIR'), 250, y + 12, 18, R5.prof[T] === 'liquid' ? '#bfe9cf' : '#ffc7c7', 700);
+        p.btn('cu_' + T, 360, y, 150, 46, es ? 'Update FW' : 'Update FW', ''); p.btn('cf_' + T, 518, y, 150, 46, 'Reflash BIOS', ''); p.btn('cp_' + T, 676, y, 150, 46, es ? 'Perfil liquido' : 'Liquid profile', ''); y += 56; });
+      return; }
+    if (tab === 'tests') { y = pressBlock(p, y); y = linkBlock(p, y + 10);
+      y = p.text(es ? 'El retest vale solo si corres el script, la presion y la conexion despues del ultimo cambio.' : 'The retest counts only if you run the script, the pressure and the connection tests after the last change.', 24, y + 8, 20, '#9fb3c4', 600, p.pxW - 48); return; }
+    if (this.phase === 'result') { y = p.text(es ? 'Fallas de esta corrida' : 'Faults of this run', 24, y, 26, '#7fd1ff', 800) + 6;
+      R5.faults.forEach(f => { const ok = f.fixed(); dot(p, 34, y + 11, ok ? C_OK : C_BAD, 8); y = p.text(tx(R5_CAT[f.cat]) + ': ' + tx(f.cause), 52, y, 20, ok ? '#d8f3e2' : '#ffc7c7', 600, p.pxW - 72) + 4; });
+      y += 10; R5.parts.forEach(q => { y = p.text(`${es ? 'Refaccion' : 'Spare'}: ${q.what}  $${q.cost.toLocaleString('en-US')}${q.good ? (es ? '  (estaba buena)' : '  (it was good)') : ''}`, 24, y, 19, q.good ? '#ffc7c7' : '#cfe0ee', 600, p.pxW - 48) + 2; }); return; }
+    y = p.text(es ? 'Lo que dijeron tus herramientas' : 'What your tools said', 24, y, 24, '#7fd1ff', 800) + 6;
+    R5.findings.slice(0, 18).forEach(f => { y = p.text(fmtT(f.t) + '  ' + tx(f.txt), 24, y, 19, f.bad ? '#ffc7c7' : '#d8f3e2', 600, p.pxW - 48) + 3; });
+  },
+  onClick(id) {
+    if (id.startsWith('kb_')) { FULL.onClick.call(this, id); return; }
+    if (toolClick(id)) return;
+    if (id === 'fstart') this.start(); if (id === 'ffin' && this.phase === 'run') this.finish(); if (id === 'frestart') this.enter(); if (id === 'rrep') r5Report();
+    if (id.startsWith('rt_')) { this.tab = id.slice(3); sideP.dirty = true; }
+    if (id === 'rdiag' && this.phase === 'run' && this.diagT == null) { this.diagT = 2; SND.tick(); }
+    const m = id.match(/^c([ufp])_(.+)$/); if (m && this.phase === 'run') { const [, a, T] = m, es = LANG === 'es';
+      if (a === 'u') { const need = R5.fw[T] !== FW_OK; if (R5.bios[T] !== 'ok') { hint(X2(`${T}: update failed, POST error. Reflash the BIOS first.`, `${T}: el update fallo, error de POST. Primero haz reflash del BIOS.`)); R5.acts.push({ T, a, need: false }); return; } R5.acts.push({ T, a, need }); R5.fw[T] = FW_OK; }
+      if (a === 'f') { R5.acts.push({ T, a, need: R5.bios[T] !== 'ok' }); R5.bios[T] = 'ok'; }
+      if (a === 'p') { R5.acts.push({ T, a, need: R5.prof[T] !== 'liquid' }); R5.prof[T] = 'liquid'; }
+      r5Chg(); SND.ok(); logEv('console', { id: T + ' ' + a }); pop(sideP.mesh.getWorldPosition(new THREE.Vector3()), T + ' OK'); }
+  },
+};
+// level 5 report: PDF and JSON in a ZIP (no motion analysis: the repair is scored by diagnosis, parts, safety and retest)
+async function r5Report() {
+  const ses = renderer.xr.getSession && renderer.xr.getSession(); if (ses) { ses.addEventListener('end', () => setTimeout(r5Report, 300), { once: true }); ses.end(); return; }
+  const es = LANG === 'es', M5 = REPAIR, R = M5.res; if (!R) return;
+  try {
+    repOverlay(es ? 'Preparando el reporte...' : 'Preparing the report...'); await wait(40);
+    await needLib(() => window.jspdf, 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+    await needLib(() => window.jspdf && window.jspdf.jsPDF.API.autoTable, 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js');
+    await needLib(() => window.JSZip, 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+    const name = S.operator || (es ? 'Sin nombre' : 'No name'), d = R5.t0, pad = n => String(n).padStart(2, '0'), stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const data = { kind: 'rack_repair', name, date: d.toISOString(), rack: 'HELIOS-' + R5.sn, time_s: Math.round(M5.t), standard_s: R5_STD(M5.n), pass: R.pass,
+      checks: R.C.map(c => ({ id: c[0], ok: c[1], text: tx(c[2]) })), faults: R5.faults.map(f => ({ type: f.k, category: tx(R5_CAT[f.cat]), target: f.tgt, cause: tx(f.cause), fixed: f.fixed() })),
+      spares: R5.parts.map(q => ({ part: q.what, cost_usd: q.cost, was_good: q.good, tested_first: q.evid, t_s: Math.round(q.t) })), findings: R5.findings.slice().reverse().map(f => ({ t_s: Math.round(f.t), text: tx(f.txt), failure: !!f.bad })),
+      console: R5.acts, safety: R5.safe.map(tx).concat(CC.def.map(e => tx(e.text))), events: S.log.map(e => ({ t: +e.t.toFixed(1), ev: e.ev, id: e.id })) };
+    const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'letter' }), PW = 215.9, Mg = 12;
+    doc.setFillColor(120, 190, 32); doc.rect(0, 0, PW, 16, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text((es ? 'NIVEL 5 REPARACION · REPORTE' : 'LEVEL 5 REPAIR · REPORT'), Mg, 10.5);
+    doc.setTextColor(40); doc.setFontSize(11); doc.text(`${name}   ·   ${d.toLocaleString()}   ·   HELIOS-${R5.sn}`, Mg, 24);
+    doc.setFontSize(16); doc.setTextColor(...(R.pass ? [40, 150, 70] : [200, 50, 50])); doc.text((R.pass ? (es ? 'APROBADO' : 'PASS') : (es ? 'NO APROBADO' : 'NOT PASSED')) + `  ${R.nOk}/${R.C.length}`, Mg, 33);
+    const at = (head, body, y) => { doc.autoTable({ startY: y, head: [head], body, margin: { left: Mg, right: Mg }, styles: { fontSize: 9, cellPadding: 1.6 }, headStyles: { fillColor: [120, 190, 32] } }); return doc.lastAutoTable.finalY + 6; };
+    let y = at([es ? 'Revision' : 'Check', es ? 'Resultado' : 'Result'], R.C.map(c => [c[1] ? 'OK' : 'NOK', tx(c[2])]), 38);
+    y = at([es ? 'Categoria' : 'Category', es ? 'Causa' : 'Cause', es ? 'Reparada' : 'Fixed'], data.faults.map(f => [f.category, f.cause, f.fixed ? (es ? 'Si' : 'Yes') : 'No']), y);
+    if (data.spares.length) y = at([es ? 'Refaccion' : 'Spare', 'USD', es ? 'Probada antes' : 'Tested first', es ? 'Estaba buena' : 'Was good'], data.spares.map(q => [q.part, q.cost_usd.toLocaleString('en-US'), q.tested_first ? (es ? 'Si' : 'Yes') : 'No', q.was_good ? (es ? 'Si' : 'Yes') : 'No']), y);
+    if (data.findings.length) y = at([es ? 'Tiempo' : 'Time', es ? 'Hallazgo de la herramienta' : 'Tool finding'], data.findings.map(f => [fmtMS(f.t_s), f.text]), y);
+    doc.setFontSize(8); doc.setTextColor(120); doc.text(es ? 'Costos de refacciones, versiones de firmware y tiempo estandar: valores de ejemplo del simulador.' : 'Spare costs, firmware versions and the time standard: example values of the trainer.', Mg, 272);
+    const base = `Rack_Repair_${name.replace(/[^\w]+/g, '_')}_${stamp}`, zip = new JSZip(); zip.file(base + '.pdf', doc.output('arraybuffer')); zip.file(base + '.json', JSON.stringify(data, null, 1));
+    const blob = await zip.generateAsync({ type: 'blob' }), url = URL.createObjectURL(blob), dl = () => { const a = document.createElement('a'); a.href = url; a.download = base + '.zip'; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 1000); };
+    try { dl(); } catch (e) { } R5.lastZip = { name: base + '.zip', size: blob.size, data };
+    repOverlay((es ? 'Listo: ' : 'Done: ') + base + '.zip<br><button id="repDl" style="margin-top:18px;font:700 22px system-ui;padding:16px 28px;border-radius:12px;border:0;background:#46d17a;color:#0b1a10">' + (es ? 'Descargar ZIP' : 'Download ZIP') + '</button><br><button id="repX" style="margin-top:12px;font:600 18px system-ui;padding:10px 22px;border-radius:10px;border:0">' + (es ? 'Cerrar' : 'Close') + '</button>');
+    document.getElementById('repDl').onclick = ev => { ev.stopPropagation(); dl(); }; document.getElementById('repX').onclick = () => repOverlay(null);
+  } catch (e) { console.error(e); repOverlay((es ? 'No se pudo hacer el reporte: ' : 'The report could not be made: ') + e.message); }
+}
+
+// level 4 uses the cartridge steps; the servers go in only after the cartridges are complete
+FULLT.update = function (dt) { FULL.update.call(this, dt); ccUpdate(dt); };
+FULLT.allow = function (kind, info) { const r = FULL.allow.call(this, kind, info); if (r !== true && r !== undefined) return r; if ((kind === 'slot' || kind === 'grabSled') && !ccDone()) return X2('Cable cartridges first (rear of the rack): the servers blind-mate into them. Crane, torque, cross bars, leak tray, dust covers off.', 'Primero los cartuchos de cable (atras del rack): los servers se conectan a ellos al entrar. Grua, torque, cross bars, leak tray, tapas fuera.'); return true; };
+FULLT.checks = function () { return ccChecks().concat(FULL.checks.call(this)); };
+S.tool = 'hand'; window.__ccReady = true;
+
 // ===================== PANEL RAY, POKE AND HOVER =====================
 function updatePanelPoke(inp) {
   const tip = inp.tips.find(tp => tp.f === 'index-finger-tip' || tp.f === 'ctrl');
@@ -4616,7 +5102,7 @@ function mouseRay(ev) { const r = renderer.domElement.getBoundingClientRect(); n
 function screwOfObj(o) { for (const s of sleds) for (const sc of s.userData.screws) if (sc.g === o) return sc; return null; }
 function deskPick() {
   raycaster.set(mouse.o, mouse.d); raycaster.far = 8;
-  const objs = panels.filter(p => p.mesh.visible).map(p => p.mesh).concat(PEDALS.filter(m => m.visible && m.parent && m.parent.visible), sleds.filter(s => !s.userData.holders.includes(mouse)), plugs.filter(p => p !== mouse.held && p.userData.state !== 'kit'), plugs.map(p => p.userData.combMesh).filter(Boolean), plugs.map(p => p.userData.clipAMesh).filter(Boolean), workSlots().filter(s => !s.sled).map(s => s.target), [driver, strap].filter(o => o !== mouse.held && o.visible), plugs.map(p => p.userData.knob).filter(k => k && k.userData.owner.userData.state === 'latched'), [cart.userData.tieBin], SCREWBINS.filter(b => b.visible), S.full ? [...HOOKS, ...KITS] : []);
+  const objs = panels.filter(p => p.mesh.visible).map(p => p.mesh).concat(PEDALS.filter(m => m.visible && m.parent && m.parent.visible), sleds.filter(s => !s.userData.holders.includes(mouse)), plugs.filter(p => p !== mouse.held && p.userData.state !== 'kit'), plugs.map(p => p.userData.combMesh).filter(Boolean), plugs.map(p => p.userData.clipAMesh).filter(Boolean), workSlots().filter(s => !s.sled).map(s => s.target), [driver, strap].filter(o => o !== mouse.held && o.visible), plugs.map(p => p.userData.knob).filter(k => k && k.userData.owner.userData.state === 'latched'), [cart.userData.tieBin], SCREWBINS.filter(b => b.visible), S.full ? [...HOOKS, ...KITS] : [], ACTS.filter(a => visUp(a)));
   const hits = raycaster.intersectObjects(objs, true);
   // a port shape sits under the merged tray face: prefer it when it is hit at the same depth
   const ph = hits.find(h => h.object.userData.port); if (ph && hits.length && ph.distance - hits[0].distance < 0.006 && !(hits[0].object.userData.panel)) return { kind: 'port', port: ph.object.userData.port };
@@ -4624,6 +5110,7 @@ function deskPick() {
     let o = h.object;
     while (o) {
       const u = o.userData || {};
+      if (u.act) return { kind: 'act', obj: o };
       if (u.panel) return { kind: 'panel', panel: u.panel, btn: u.panel.hitUV(h.uv), point: h.point };
       if (u.pedal) return { kind: 'pedal', stand: u.stand };
       if (u.port) return { kind: 'port', port: u.port };
@@ -4647,6 +5134,7 @@ function deskPick() {
 }
 function deskHit(h, ev = {}) {
   if (h && h.kind === 'panel') { h.panel.click(h.btn); return; }
+  if (h && h.kind === 'act' && !mouse.held && !mouse.sled) { if (canTake(h.obj, mouse)) takeSmall(h.obj, mouse); else hint(X2('Nothing to do here now with this tool.', 'Aqui no hay nada que hacer ahora con esta herramienta.')); return; }
   if (h && h.kind === 'pedal' && !mouse.held) { standBrake(h.stand, !h.stand.userData.mv.brake); return; }
   if (mouse.held && mouse.held.userData.bundle) { const b = mouse.held; mouse.held = null; releaseBundle(b, mouse); return; }
   if (mouse.sled) { const s = mouse.sled; if (h && h.kind === 'slot') deskInsertSled(s, h.slot); else sledRelease(mouse); return; }
@@ -4664,6 +5152,7 @@ function deskHit(h, ev = {}) {
     releaseSmall(mouse); return;
   }
   if (!h) return;
+  if (h.kind === 'plug' && S.module && S.module.toolHit && S.module.toolHit(h.obj, mouse)) return;
   if (h.kind === 'plug') { const u = h.obj.userData; if (u.state === 'latched') { if (ev.shiftKey) { unlatch(h.obj, mouse); } else { touchPart(); tugOK(h.obj); } return; } takeSmall(h.obj, mouse); return; }
   if (h.kind === 'sled') { const s = h.obj, u = s.userData; if (u.state === 'cart') sledGrab(s, mouse); else if (u.state === 'partial') { u.anim = { from: s.position.clone(), to: new THREE.Vector3(0, u.slot.y, SEAT_Z), t: 0, dur: 0.4, then: () => seatSled(s) }; } return; }
   if (h.kind === 'driver') { takeSmall(driver, mouse); return; }
@@ -4851,6 +5340,7 @@ function overlayLang() {
 // While the clock runs it keeps: the hand and head frames in the MODAPTS Studio format (72 per second), the events by phase,
 // the time looking at the work instruction, the walk between the places of the station, and every defect with its picture.
 const OPP = [ // opportunities of a defect in one rack
+  ['cc', X2('Cable cartridges: crane, torque sequence, cross bars, leak tray, dust covers', 'Cartuchos de cable: grua, secuencia de torque, cross bars, leak tray, tapas de polvo'), 14],
   ['esd', X2('ESD strap before the first part', 'Pulsera ESD antes de la primera pieza'), 1],
   ['slots', X2('Trays in their slot, seated with click, lift used safely', 'Charolas en su slot, con click, lift usado con seguridad'), 8],
   ['brake', X2('Lift brake set before moving the platform', 'Freno del lift antes de mover la plataforma'), 8],
@@ -4867,9 +5357,9 @@ const OPP = [ // opportunities of a defect in one rack
   ['pwrData', X2('Data and fiber before power, tray by tray', 'Datos y fibra antes del poder, charola por charola'), 8],
   ['order', X2('Power after the pressure test; screws before connections', 'Poder despues de la prueba de presion; tornillos antes de conectar'), 18],
 ];
-const PHASES = [['trays', X2('ESD + 8 trays (lift)', 'ESD + 8 charolas (lift)')], ['screws', X2('Screws + torque', 'Tornillos + torque')], ['rear', X2('Rear couplings + pressure', 'Acoples traseros + presion')],
+const PHASES = [['cc', X2('Cable cartridges (rear)', 'Cartuchos de cable (atras)')], ['trays', X2('ESD + 8 trays (lift)', 'ESD + 8 charolas (lift)')], ['screws', X2('Screws + torque', 'Tornillos + torque')], ['rear', X2('Rear couplings + pressure', 'Acoples traseros + presion')],
   ['front', X2('Front: bundles, fibers, data', 'Frente: bundles, fibras, datos')], ['loops', X2('Loops + velcro', 'Loops + velcro')], ['power', X2('Power cords', 'Cables de poder')], ['links', X2('Links + connection test', 'Enlaces + prueba de conexion')]];
-const EV_PHASE = { esd: 'trays', dock: 'trays', brakeOn: 'trays', brakeOff: 'trays', liftToRails: 'trays', seat: 'trays', lift: 'trays', drop: 'trays', oneHand: 'trays',
+const EV_PHASE = { ccHook: 'cc', ccSeat: 'cc', ccTq: 'cc', xbOn: 'cc', xbTq: 'cc', ltOn: 'cc', ltTq: 'cc', cover: 'cc', esd: 'trays', dock: 'trays', brakeOn: 'trays', brakeOff: 'trays', liftToRails: 'trays', seat: 'trays', lift: 'trays', drop: 'trays', oneHand: 'trays',
   screwIn: 'screws', screw: 'screws', screwOut: 'screws', wrongScrew: 'screws', nok: 'screws', press: 'rear', cap: 'front', kit: 'front', bundle: 'front', loop: 'loops', tie: 'loops', jumperTake: 'links', link: 'links' };
 const ZONES = () => [['kits', X2('cable kits', 'kits de cables'), kitCart], ['screws', X2('screw stand', 'stand de tornillos'), screwStand], ['hooks', X2('hook stand', 'stand de ganchos'), hookStand], ['cart', (S.u4 || REC.mod === 'test') ? X2('tray cart', 'carrito de charolas') : X2('tray cart (driver, velcro)', 'carrito (desarmador, velcro)'), cart], ['lift', X2('lift LOAD', 'lift LOAD'), null], ['front', X2('rack front', 'frente del rack'), 'F'], ['rear', X2('rack rear', 'atras del rack'), 'R']];
 const REC = { on: false };
@@ -4980,7 +5470,7 @@ function recFinish() {
   escItems.forEach(e => { if (e.pt) { e.nok = snapAt(e.pt.clone(), false, 'NOK'); } });
   REC.valid = S.press.state === 'pass' && S.link.state === 'pass' && S.link.sig === linkSig() && (S.module && S.module.checks ? S.module : FULL).checks().filter(c => c[0] !== 'time').every(c => c[1]);
 }
-const oppList = () => REC.mod === 'test' ? OPP.filter(o => !SEQ_CATS.includes(o[0])) : OPP;
+const oppList = () => REC.mod === 'test' ? OPP.filter(o => !SEQ_CATS.includes(o[0])) : OPP.filter(o => o[0] !== 'cc');
 function dpmo() {
   const opp = oppList().reduce((a, o) => a + o[2], 0), made = Object.values(REC.made || {}).reduce((a, b) => a + b, 0), esc = Object.values(REC.esc || {}).reduce((a, b) => a + b, 0);
   return { opp, made, esc, dMade: Math.round(made / opp * 1e6), dEsc: Math.round(esc / opp * 1e6) };
@@ -5364,7 +5854,7 @@ function reportZip() { const ses = renderer.xr.getSession && renderer.xr.getSess
 
 lastRunUI();
 // ===================== TEST HOOKS =====================
-window.__R = { STANDS, wiPageForObj, mainP, raycastFrom, RAY_MAX, startPressure, standFree, rackRoot, loadKnob, layMoves, arrangeTime, logEv, ctlP, loadPick, loadFree, floorHit, LIFTER_REF: () => LIFTER, cartBar, jsonOnly, lastRunUI, saveRun, packRun, unpackRun, idbGet, placeAlign, alignHit, ALIGN, pageDone, canTake, canTake, wristP, xrHands, withJ, spaghetti, turnRack, BHOOKS, hookHi, seqImg, fullPageOf, plugHome, REC, recBegin, recFinish, makeReport, reportZip, dpmo, OPP, defect, setBrake, brakeLever, BUNDLES, BCLIPS, BINS, hangBundle, releaseBundle, takeKit, FULLT, KITS, kitCart, kitHang, kitLeft, cord, ESD_JACK, POPS_M: () => POPS.map(t => t.mesh), panelShot: (which, w = 860, h = 200) => { const P = new Panel(w / 860 * 0.56, h / 860 * 0.56, w, false); P.render = q => { const y = (which === 'press' ? pressBlock : linkBlock)(q, 16); }; P.draw(); return P.c.toDataURL('image/png'); }, liftP, FULLG, wiShot, WI_CV, wiProj, ICONS, TERMS, liftJog, grabR, room, STEP, stepPlat, liftP, LIFTER, liftHandle, carriage, LIFT_HOME, LIFT_DOCK, liftAligned, liftJog, liftTray, lift, screwStand, HOLE_RINGS, updatePinch, dockPos, clkP, tryPlace, SCREW_TYPES, SCREWBINS, removeJumper, FULL, tqP, HOOKS, screwBin, newScrew, makeJumper, jmpOk, hookStand, hlBox, ARROW, hlStrap, startLink, linkSig, POPS, GHOST, MSG, GSAY, GDET, ROUTE, CALL, RINGS, handles, ALL_SPEECH: () => [...PAGES.map(p => p.say), ...Object.values(GSAY), ...Object.values(GUIDED1.sayMap), ...Object.values(FG_SAY), ...Object.values(MSG)], S, THREE, scene, camera, station, rackRoot, cart, sleds, plugs, ports, SLOTS, slotById, driver, strap, inputs, mouse, mkFakeHand, pinchStart, pinchEnd, tick, setModule, globalClick, MODS: { HOME, LEARN, GUIDED, SOLO, GUIDED1, SOLO1, FULLG, FULL, FULLT }, REL_RING, liftRisky, GSTEPS, PAGES, toRack, fromRack, portO, tie, tieBin: cart.userData.tieBin, screwWorld, plugCenterW, plugBack, SEAT_Q, ENTRY_Z, SEAT_Z, SL, RK, mainP, sideP, panels, VOICE, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); }, renderer, DM, deskCam, deskHit, deskPick, mouseRay, startPressure, turnRack, atRear, atFront, DRV, CART_SLOT, DRV_TIPL, drvBase, drvHome, guideSled, GL, drvPosture, updateCable };
+window.__R = { STANDS, wiPageForObj, mainP, raycastFrom, RAY_MAX, startPressure, standFree, rackRoot, loadKnob, layMoves, arrangeTime, logEv, ctlP, loadPick, loadFree, floorHit, LIFTER_REF: () => LIFTER, cartBar, jsonOnly, lastRunUI, saveRun, packRun, unpackRun, idbGet, placeAlign, alignHit, ALIGN, pageDone, canTake, canTake, wristP, xrHands, withJ, spaghetti, turnRack, BHOOKS, hookHi, seqImg, fullPageOf, plugHome, REC, recBegin, recFinish, makeReport, reportZip, dpmo, OPP, defect, setBrake, brakeLever, BUNDLES, BCLIPS, BINS, hangBundle, releaseBundle, takeKit, FULLT, KITS, kitCart, kitHang, kitLeft, cord, ESD_JACK, POPS_M: () => POPS.map(t => t.mesh), panelShot: (which, w = 860, h = 200) => { const P = new Panel(w / 860 * 0.56, h / 860 * 0.56, w, false); P.render = q => { const y = (which === 'press' ? pressBlock : linkBlock)(q, 16); }; P.draw(); return P.c.toDataURL('image/png'); }, liftP, FULLG, wiShot, WI_CV, wiProj, ICONS, TERMS, liftJog, grabR, room, STEP, stepPlat, liftP, LIFTER, liftHandle, carriage, LIFT_HOME, LIFT_DOCK, liftAligned, liftJog, liftTray, lift, screwStand, HOLE_RINGS, updatePinch, dockPos, clkP, tryPlace, SCREW_TYPES, SCREWBINS, removeJumper, FULL, tqP, HOOKS, screwBin, newScrew, makeJumper, jmpOk, hookStand, hlBox, ARROW, hlStrap, startLink, linkSig, POPS, GHOST, MSG, GSAY, GDET, ROUTE, CALL, RINGS, handles, ALL_SPEECH: () => [...PAGES.map(p => p.say), ...Object.values(GSAY), ...Object.values(GUIDED1.sayMap), ...Object.values(FG_SAY), ...Object.values(MSG)], S, THREE, scene, camera, station, rackRoot, cart, sleds, plugs, ports, SLOTS, slotById, driver, strap, inputs, mouse, mkFakeHand, pinchStart, pinchEnd, tick, setModule, globalClick, MODS: { HOME, LEARN, GUIDED, SOLO, GUIDED1, SOLO1, FULLG, FULL, FULLT, REPAIR }, ACTS, CC, CCG, XBG, LTG, ccDone, R5, r5Lines, r5Tool, toolClick, ccDrive, r5Lever, r5Report, corrPlug, jmpOk, latchPlug, setLed, portOf, plugsOf, trayOf, ccPages, REL_RING, liftRisky, GSTEPS, PAGES, toRack, fromRack, portO, tie, tieBin: cart.userData.tieBin, screwWorld, plugCenterW, plugBack, SEAT_Q, ENTRY_Z, SEAT_Z, SL, RK, mainP, sideP, panels, VOICE, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); }, renderer, DM, deskCam, deskHit, deskPick, mouseRay, startPressure, turnRack, atRear, atFront, DRV, CART_SLOT, DRV_TIPL, drvBase, drvHome, guideSled, GL, drvPosture, updateCable };
 </script>
 </body>
 </html>

@@ -104,7 +104,7 @@ with sync_playwright() as p:
               if(!pl) { out.bad.push(u.tag+' '+P.name+' no hose'); return; }
               const d=pl.userData.anchor.distanceTo(O); if(d>pl.userData.L) out.bad.push(u.tag+' '+P.name+' hose short '+d.toFixed(3));
               const W=R.rackRoot.localToWorld(O.clone()), from=R.rackRoot.localToWorld(new T.Vector3(O.x,O.y,-1.2)), dir=W.clone().sub(from), L=dir.length(); dir.normalize();
-              rc.set(from,dir); rc.far=L-0.01; const h=rc.intersectObjects(cc,false).filter(x=>!s.getObjectById(x.object.id) && !(sl.statics||[]).includes(x.object) && x.object.userData.on!==false && x.object.visible);
+              rc.set(from,dir); rc.far=L-0.01; const h=rc.intersectObjects(cc,false).filter(x=>!s.getObjectById(x.object.id) && !(sl.statics||[]).includes(x.object) && x.object.userData.on!==false && (()=>{for(let q=x.object;q;q=q.parent) if(q.visible===false) return false; return true;})() && !(x.object.material && x.object.material.opacity===0));
               if(h.length) out.bad.push(u.tag+' '+P.name+' blocked by '+(h[0].object.geometry.type)+' at z '+h[0].point.z.toFixed(3)); }); });
           out.cc=R.rackRoot.children.length; return out; })()""")
         print("HELIOS",m,r["n"],r["bad"][:6])
