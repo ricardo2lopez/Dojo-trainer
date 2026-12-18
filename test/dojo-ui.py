@@ -90,6 +90,26 @@ with sync_playwright() as p:
         with pg.expect_download(timeout=30000) as d: pg.evaluate("(async()=>{ __R.recBegin('training'); await new Promise(r=>setTimeout(r,1500)); __R.recFinish(); await __R.jsonOnly(); })()")
         ok("rack: JSON run export downloads",d.value.suggested_filename.endswith(".json"))
     except Exception as e: ok("rack: JSON run export downloads ("+str(e)[:60]+")",False)
+    # Helios rear: four wide cable cartridges, cross bars, manifolds. The cooling couplings must stay reachable and in hose reach.
+    for m in ["GUIDED1","GUIDED","FULLG","FULL","FULLT","LEARN","SOLO1","SOLO","HOME"]:
+        pg.evaluate(f"__R.setModule(__R.MODS.{m})"); pg.wait_for_timeout(900)
+    ok("rack: every level opens with the new rear",not errs)
+    for m in ["GUIDED1","GUIDED","FULLG","FULL"]:
+        pg.evaluate(f"__R.setModule(__R.MODS.{m})"); pg.wait_for_timeout(900)
+        r=pg.evaluate("""(()=>{ const R=__R, T=R.THREE, out={n:0,bad:[]}; const rc=new T.Raycaster();
+          const cc=[]; R.rackRoot.traverse(o=>{ if(o.isMesh && o.raycast===T.Mesh.prototype.raycast && !o.userData.port && !(o.userData.plug)) cc.push(o); });
+          R.sleds.forEach(s=>{ const u=s.userData, sl=u.slot||R.SLOTS.find(x=>x.id===u.tag); if(!sl) return; if(s.parent!==R.rackRoot) R.rackRoot.add(s); s.position.set(0,sl.y,R.SEAT_Z); s.quaternion.identity(); s.updateMatrixWorld(true);
+            u.ports.filter(P=>P.fam==='qd').forEach(P=>{ out.n++; const O=R.portO(P), pl=R.plugs.find(q=>q.userData.fam==='qd'&&q.userData.slotId===u.tag&&q.userData.color===P.color&&q.userData.want===P.name);
+              if(Math.abs(O.x)<0.19) out.bad.push(u.tag+' '+P.name+' behind the cartridges x='+O.x.toFixed(3));
+              if(!pl) { out.bad.push(u.tag+' '+P.name+' no hose'); return; }
+              const d=pl.userData.anchor.distanceTo(O); if(d>pl.userData.L) out.bad.push(u.tag+' '+P.name+' hose short '+d.toFixed(3));
+              const W=R.rackRoot.localToWorld(O.clone()), from=R.rackRoot.localToWorld(new T.Vector3(O.x,O.y,-1.2)), dir=W.clone().sub(from), L=dir.length(); dir.normalize();
+              rc.set(from,dir); rc.far=L-0.01; const h=rc.intersectObjects(cc,false).filter(x=>!s.getObjectById(x.object.id) && !(sl.statics||[]).includes(x.object) && x.object.userData.on!==false && x.object.visible);
+              if(h.length) out.bad.push(u.tag+' '+P.name+' blocked by '+(h[0].object.geometry.type)+' at z '+h[0].point.z.toFixed(3)); }); });
+          out.cc=R.rackRoot.children.length; return out; })()""")
+        print("HELIOS",m,r["n"],r["bad"][:6])
+        ok(f"rack {m}: every cooling coupling clear of the cartridges, in hose reach and not blocked from the rear ({r['n']})",r["n"]>0 and not r["bad"])
+    pg.evaluate("__R.setModule(__R.MODS.HOME)"); pg.wait_for_timeout(600)
     pg.click("#bLang") if pg.locator("#bLang").is_visible() else None
     ok("rack: no errors",not errs); print("rack errs",errs[:4]); c.close()
     # ---------- IPC, SMT, HOME ----------

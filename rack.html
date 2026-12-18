@@ -1482,10 +1482,16 @@ function unitMesh(w, h, d, tex) {
   // cable bundles in the side channels (data left, power right) and the liquid manifolds at the rear
   const bL = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.75, 12), M.netC); bL.position.set(-0.305, 1.32, 0.42); rackRoot.add(bL);
   const bR = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1.75, 10), M.pwrC); bR.position.set(0.305, 1.32, 0.42); rackRoot.add(bR);
-  const mB = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.5, 16), M.blue); mB.position.set(-0.27, 1.33, -0.41); rackRoot.add(mB);
-  const mR = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.5, 16), M.red); mR.position.set(0.27, 1.33, -0.41); rackRoot.add(mR);
+  // Left (supply, blue) and right (return, red) rack manifold assemblies: a square steel bar the full height of the trays, a colour stripe, one coupling stub per tray
+  const MANI_X = 0.256, mSteel = new THREE.MeshStandardMaterial({ color: '#8d939b', roughness: 0.35, metalness: 0.7 });
+  [[-1, M.blue], [1, M.red]].forEach(([sx, mc]) => {
+    const bar = box(0.034, 1.62, 0.05, mSteel); bar.position.set(sx * MANI_X, 1.25, -0.405); rackRoot.add(bar);
+    const st = box(0.036, 1.62, 0.008, mc); st.position.set(sx * MANI_X, 1.25, -0.432); rackRoot.add(st);
+    const cap = box(0.05, 0.05, 0.06, mSteel); cap.position.set(sx * MANI_X, 2.07, -0.405); rackRoot.add(cap);
+    SLOTS.filter(s => s.kind === 'compute' || s.kind === 'switch').forEach(s => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.03, 10), mc); c.rotation.z = Math.PI / 2; c.position.set(sx * (MANI_X - 0.03), s.y, -0.405); rackRoot.add(c); });
+  });
   // supply and return hoses going up to the facility
-  [[-0.27, M.blue], [0.27, M.red]].forEach(([x, m]) => { const c = new THREE.CatmullRomCurve3([new THREE.Vector3(x, 2.08, -0.41), new THREE.Vector3(x, 2.5, -0.41), new THREE.Vector3(x, 2.9, -0.41)]); const tb = new THREE.Mesh(new THREE.TubeGeometry(c, 16, 0.02, 8), M.hose); rackRoot.add(tb); const band = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.04, 12), m); band.position.set(x, 2.12, -0.41); rackRoot.add(band); });
+  [[-0.256, M.blue], [0.256, M.red]].forEach(([x, m]) => { const c = new THREE.CatmullRomCurve3([new THREE.Vector3(x, 2.08, -0.41), new THREE.Vector3(x, 2.5, -0.41), new THREE.Vector3(x, 2.9, -0.41)]); const tb = new THREE.Mesh(new THREE.TubeGeometry(c, 16, 0.02, 8), M.hose); rackRoot.add(tb); const band = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.04, 12), m); band.position.set(x, 2.14, -0.41); rackRoot.add(band); });
   // ESD jack on the front left post
   const jack = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.012, 12), new THREE.MeshStandardMaterial({ color: '#c8a23a', metalness: 0.9, roughness: 0.3 })); jack.rotation.x = Math.PI / 2; jack.position.set(-0.285, 1.0, 0.455); rackRoot.add(jack);
   const jl = mkLabel(0.05, 0.016, 200, 'ESD', { bg: '#ffd400' }); jl.position.set(-0.285, 1.03, 0.452); rackRoot.add(jl);
@@ -1498,11 +1504,25 @@ const CCART = [];
   const ccTex = canvasTex(160, 900, (x, w, h) => { x.fillStyle = '#9ea3a8'; x.fillRect(0, 0, w, h); }); photoInto(ccTex, 'hCC', (x, w, h, i) => x.drawImage(i, 0, 0, w, h));
   const ccMat = new THREE.MeshStandardMaterial({ map: ccTex, roughness: 0.6, metalness: 0.15, emissive: '#ffffff', emissiveMap: ccTex, emissiveIntensity: 0.25 });
   const top = SLOTS.filter(s => s.kind === 'compute' && !s.fullOnly), y0 = Math.min(...top.map(s => s.y - s.hgt / 2)), y1 = Math.max(...top.map(s => s.y + s.hgt / 2));
-  [-0.084, -0.028, 0.028, 0.084].forEach((cx, n) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, y1 - y0, 0.05), [M.side, M.side, M.side, M.side, M.side, ccMat]);
-    m.position.set(cx, (y0 + y1) / 2, RK.REAR + 0.065); m.userData.noBake = true; rackRoot.add(m); CCART.push(m);
-    const lb = mkLabel(0.045, 0.016, 160, 'CC' + (n + 1), { bg: '#ffd400' }); lb.rotation.y = Math.PI; lb.position.set(cx, y1 + 0.012, RK.REAR + 0.039); rackRoot.add(lb);
+  const CW = 0.088, CZ = RK.REAR + 0.07, CD = 0.07, ccSide = new THREE.MeshStandardMaterial({ color: '#b9bdc2', roughness: 0.45, metalness: 0.55 });
+  const latch = new THREE.MeshStandardMaterial({ color: '#2f8fe0', roughness: 0.4 }), bk = new THREE.MeshStandardMaterial({ color: '#141518', roughness: 0.8 });
+  [-1.5, -0.5, 0.5, 1.5].map(k => k * (CW + 0.006)).forEach((cx, n) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(CW, y1 - y0, CD), [ccSide, ccSide, ccSide, ccSide, ccSide, ccMat]);
+    m.position.set(cx, (y0 + y1) / 2, CZ); m.userData.noBake = true; rackRoot.add(m); CCART.push(m);
+    const lb = mkLabel(0.05, 0.018, 160, 'CC' + (n + 1), { bg: '#ffd400' }); lb.rotation.y = Math.PI; lb.position.set(cx, y1 + 0.014, CZ - CD / 2 - 0.003); rackRoot.add(lb);
+    [y0 + 0.03, (y0 + y1) / 2 + 0.25, (y0 + y1) / 2 - 0.25, y1 - 0.03].forEach(y => [-0.022, 0.022].forEach(dx => { const l = box(0.03, 0.009, 0.012, latch); l.position.set(cx + dx, y, CZ - CD / 2 - 0.022); l.raycast = () => { }; rackRoot.add(l); }));
   });
+  // three cross bars over the cartridges (top, middle, bottom) and the leak detection tray under them
+  const span = 4 * CW + 0.03;
+  [y1 + 0.03, (y0 + y1) / 2, y0 - 0.03].forEach(y => { const cb = box(span, 0.03, 0.012, ccSide); cb.position.set(0, y, CZ - CD / 2 - 0.012); cb.raycast = () => { }; rackRoot.add(cb);
+    for (let i = 0; i < 4; i++) { const s = box(0.05, 0.012, 0.004, bk); s.position.set((i - 1.5) * (CW + 0.006), y, CZ - CD / 2 - 0.019); s.raycast = () => { }; rackRoot.add(s); } });
+  const lt = box(span + 0.04, 0.025, 0.12, ccSide); lt.position.set(0, y0 - 0.07, CZ + 0.01); lt.raycast = () => { }; rackRoot.add(lt);
+  const ll = mkLabel(0.11, 0.016, 260, 'LEAK DETECT', { bg: '#ffd400' }); ll.rotation.y = Math.PI; ll.position.set(0, y0 - 0.07, CZ - 0.052); rackRoot.add(ll);
+  // black cable bundles: above the cartridges (management and power trays) and below them (bottom power shelf), running to the side channels
+  const cg = [], tubeL = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), false, 'centripetal'), 16, r, 6, false);
+  [[y1 + 0.06, 1], [y0 - 0.1, -1]].forEach(([yb, dir]) => { for (let i = 0; i < 22; i++) { const x0 = -0.19 + i * 0.018, side = x0 < 0 ? -1 : 1, z = CZ - 0.01 + (i % 3) * 0.012;
+    cg.push(tubeL([[x0, yb, z], [x0, yb + dir * 0.06, z], [x0 * 0.8 + side * 0.03, yb + dir * 0.14, z - 0.01], [side * 0.2, yb + dir * (0.22 + (i % 4) * 0.02), z - 0.01]], 0.0055)); } });
+  const cb2 = new THREE.Mesh(mergeGeometries(cg), bk); cb2.raycast = () => { }; rackRoot.add(cb2);
 }
 
 // ---------- static equipment and static cables (one mesh per slot, so a work slot can be emptied) ----------
@@ -1521,8 +1541,8 @@ SLOTS.forEach(s => {
     rackRoot.add(net, pw); s.statics.push(net, pw);
     if (s.kind === 'compute') {
       const zr = SEAT_Z - SL.D / 2;
-      const hb = new THREE.Mesh(tube([[-0.27, y, -0.41], [-0.2, y - 0.01, -0.445], [-0.12, y, zr - 0.06], [-0.12, y, zr - 0.02]], 0.008), M.hose);
-      const hr = new THREE.Mesh(tube([[0.27, y, -0.41], [0.2, y - 0.01, -0.445], [0.12, y, zr - 0.06], [0.12, y, zr - 0.02]], 0.008), M.hose);
+      const hb = new THREE.Mesh(tube([[-0.24, y, -0.41], [-0.215, y - 0.01, -0.43], [-0.20, y, zr - 0.06], [-0.20, y, zr - 0.02]], 0.008), M.hose);
+      const hr = new THREE.Mesh(tube([[0.24, y, -0.41], [0.215, y - 0.01, -0.43], [0.20, y, zr - 0.06], [0.20, y, zr - 0.02]], 0.008), M.hose);
       rackRoot.add(hb, hr); s.statics.push(hb, hr);
     }
   }
@@ -1743,10 +1763,10 @@ function makeSled(slot, full, opt = {}) {
     mkPort('PWR', 'pwr', 0.17, -0.06, 0.026, 0.016); mkPort('PWR2', 'pwr', 0.17, -0.16, 0.026, 0.016);
     // link ports to the two switch trays
     [1, 2, 3, 4].forEach(n => mkPort('L' + n, 'jmp', 0.0 + (n - 1) * 0.03, -0.096, 0.016, 0.011));
-    [['', 0.14], ['2', 0], ['3', -0.14]].forEach(([n, y]) => { mkPort('QB' + n, 'qd', -0.12, y, 0, 0, 'blue'); mkPort('QR' + n, 'qd', 0.12, y, 0, 0, 'red'); });
+    [['', 0.14], ['2', 0], ['3', -0.14]].forEach(([n, y]) => { mkPort('QB' + n, 'qd', -0.20, y, 0, 0, 'blue'); mkPort('QR' + n, 'qd', 0.20, y, 0, 0, 'red'); });
   } else {
     mkPort('P1', 'net', -0.10, 0.004, 0.016, 0.011); mkPort('P2', 'net', -0.06, 0.004, 0.016, 0.011); mkPort('PWR', 'pwr', 0.17, 0, 0.026, 0.016);
-    if (kind === 'compute' || full || opt.qd) { mkPort('QB', 'qd', -0.12, 0, 0, 0, 'blue'); mkPort('QR', 'qd', 0.12, 0, 0, 0, 'red'); }
+    if (kind === 'compute' || full || opt.qd) { mkPort('QB', 'qd', -0.20, 0, 0, 0, 'blue'); mkPort('QR', 'qd', 0.20, 0, 0, 0, 'red'); }
     if (opt.fiber) mkPort('F1', 'fib', -0.145, 0.004, 0.014, 0.010);
     // full rack: server-to-server link ports, cables taken from the hook
     // full rack: server-to-server link ports for the cables taken from the hook
@@ -1812,8 +1832,8 @@ function makePlug(fam, slot, want, color) {
   const cap0 = g.userData.cap;
   const u = g.userData = { cap: cap0, capOn: !!cap0, plug: true, fam, color, slotId: slot.id, want, label, len, a: new THREE.Vector3(0, 0, isQ ? 1 : -1), state: 'park', port: null, q: 0, routed: false, tugged: false, grabR: 0.04, heldBy: null };
   if (isQ) {
-    u.anchor = new THREE.Vector3(side * 0.27, y, -0.41); u.out = new THREE.Vector3(0, 0, -0.04); u.comb = null; u.L = 0.42; u.r = 0.008; u.cmat = M.hose;
-    const qi = /\d$/.test(want) ? num - 1 : 0; u.park = new THREE.Vector3(side * (0.2 - qi * 0.035), y - 0.07 - (slot.kind === 'gpu' ? 0 : qi * 0.03), -0.5);
+    u.anchor = new THREE.Vector3(side * 0.24, y, -0.41); u.out = new THREE.Vector3(0, 0, -0.04); u.comb = null; u.L = 0.42; u.r = 0.008; u.cmat = M.hose;
+    const qi = /\d$/.test(want) ? num - 1 : 0; u.park = new THREE.Vector3(side * (0.245 + qi * 0.03), y - 0.07 - (slot.kind === 'gpu' ? 0 : qi * 0.03), -0.5); // hangs beside the manifold, outside the coupling column of the trays below
   } else {
     u.anchor = new THREE.Vector3(side * 0.30, y + 0.13 + dy + k * 0.012, 0.42); u.out = new THREE.Vector3(side * 0.005, 0, 0.04);
     u.clipA = new THREE.Vector3(side * 0.285, y + 0.065 + dy * 0.5, 0.47);
