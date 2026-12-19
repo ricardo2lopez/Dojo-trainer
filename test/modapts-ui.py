@@ -22,7 +22,7 @@ with sync_playwright() as p:
     pg = c.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300])); pg.on("dialog", lambda d: (errs.append("dialog: " + d.message[:120]), d.dismiss()))
     # home
     pg.goto("http://127.0.0.1:8967/index.html"); cards = pg.eval_on_selector_all("a.card", "a => a.map(x => x.getAttribute('href'))")
-    ok(f"home: 6 stations, MODAPTS Studio among them ({cards})", len(cards) == 6 and "modapts.html" in cards and all(os.path.isfile(h) for h in cards))
+    ok(f"home: 7 stations, MODAPTS Studio among them ({cards})", len(cards) == 7 and "modapts.html" in cards and all(os.path.isfile(h) for h in cards))
     pg.screenshot(path="/tmp/l5t/dojo_home.png", full_page=True)
     # MODAPTS Studio
     pg.click("a[href='modapts.html']"); pg.wait_for_load_state("load"); pg.wait_for_timeout(2500)

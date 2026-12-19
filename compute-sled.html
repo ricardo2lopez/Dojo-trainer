@@ -1152,7 +1152,7 @@ function updatePinch(inp, dt) {
   if (!inp.pinched) { if (inp.pd < 0.022) { inp.pinched = true; inp.openT = 0; pinchStart(inp); } return; }
   const open = inp.pd > (inp.held && inp.held.userData.mbHandle ? 0.06 : 0.045);
   inp.openT = open ? (inp.openT || 0) + dt : 0;
-  if (inp.openT > (inp.held || inp.hingeF ? 0.12 : 0.05)) { inp.pinched = false; pinchEnd(inp); }
+  if (inp.openT > (inp.held || inp.hingeF || inp.coHeld ? 0.12 : 0.05)) { inp.pinched = false; pinchEnd(inp); }
 }
 function allTips() {
   const out = [];
@@ -1229,11 +1229,14 @@ function candidate(inp) {
 const canTakeAny = (o, inp) => canTake(o, inp);
 function updateHoverGrab() {
   xrHands.forEach(inp => {
-    const free = inp.active && !inp.held && !inp.hingeF;
+    coClean(inp);
+    const free = inp.active && !inp.held && !inp.hingeF && !inp.coHeld;
     let c = free ? candidate(inp) : null;
+    const k = free ? coCand(inp) : null; if (k) c = k;
     // keep the lit part while the pinch stays within 1.6 cm of it (hand tracking shakes about 1 cm)
     if (free && inp.cand && c !== inp.cand && canTake(inp.cand, inp) && surfDist(inp.cand, inp.pinch) < keepR(inp) && (!c || surfDist(c, inp.pinch) > 0.001)) c = inp.cand;
     inp.cand = c;
+    if (inp.coHeld) { hugBox(inp.hb, inp.coHeld, 0.004); inp.hb.visible = true; return; }
     if (!inp.cand || inp.cand.userData.panelHandle) { inp.hb.visible = false; return; }
     hugBox(inp.hb, inp.cand.userData.hingeTab ? inp.cand : inp.cand.userData.mbHandle ? inp.cand : inp.cand, 0.004); inp.hb.visible = true;
   });
@@ -1242,7 +1245,8 @@ function updateHoverGrab() {
 // ---------- pinch ----------
 function pinchStart(inp) {
   audio(); inp.pdown = true; pfReset(inp);
-  if (inp.held || inp.hingeF) return;
+  if (inp.held || inp.hingeF || inp.coHeld) return;
+  { const k = coCand(inp); if (k) { coTake(k, inp); return; } }
   let h = inp.hit;
   if (inp.isHand && inp.hh && inp.hh.length) { const t0 = performance.now() - 100; let old = null; for (const e of inp.hh) { if (e.t <= t0) old = e; else break; } if (old && old.h && old.h.kind === 'panel' && old.h.btn && !(h && h.btn)) h = old.h; }
   const onBtn = h && h.kind === 'panel' && h.btn;
@@ -1256,6 +1260,7 @@ function pinchStart(inp) {
 function pinchEnd(inp) {
   inp.pdown = false;
   if (inp.hingeF) { const f = inp.hingeF; inp.hingeF = null; f.userData.heldBy = null; hingeDone(f); }
+  if (coRelease(inp)) return;
   if (inp.held) releaseIt(inp);
 }
 // held parts keep the pose they had when taken, relative to the hand
@@ -1304,6 +1309,7 @@ function takeIt(o, inp) {
   if (u.part === 'carrier') { u.state = 'held'; B.carrier = 'held'; }
   if (u.dimm !== undefined) u.state = 'held';
   station.attach(o);
+  if (o === tool && u.state === 'table') { u.state = 'held'; if (inp.kind !== 'mouse') { const yw = new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y; o.quaternion.copy(qYaw(yw)); o.position.copy(station.worldToLocal(inp.pinch.clone())).sub(V3(0, 0.056, 0).applyQuaternion(o.quaternion)); o.updateMatrixWorld(true); } }
   if (inp.kind !== 'mouse') { if (u.big) holdLevel(inp, o); else if (!u.driver) holdRel(inp, o); } else if (u.big) holdLevel(inp, o);
   SND.grab(); note('grab', { o });
 }
@@ -1314,12 +1320,52 @@ function releaseIt(inp) {
   u.heldBy = null;
   if (u.panelHandle) return;
   if (u.strap) { goHomeAnim(strap); return; }
-  if (u.driver || u.tool) { if (u.tool) TOOLB.dimm = null; if (u.driver && DRV.drive && DRV.drive.d === o) { motorOff(); DRV.drive = null; } goHomeAnim(o); return; }
+  if (u.driver || u.tool) { if (u.tool) TOOLB.dimm = null; if (o === tool && inp.kind !== 'mouse' && toolToTable(o)) return; if (u.driver && DRV.drive && DRV.drive.d === o) { motorOff(); DRV.drive = null; } goHomeAnim(o); return; }
   if (u.big) { releaseBig(o); return; }
   if (u.part === 'cap') { capRelease(); return; }
   if (u.part === 'carrier') { carrierRelease(); return; }
   if (u.dimm !== undefined) { const r = dimmRestTry(o); if (r !== true) { o.userData.state = 'home'; sendHome(o); } return; }
   if (u.qd || u.lplug) { looseRelease(o); return; }
+}
+// ---------- two hands: hold a part with both, or pass it from one hand to the other ----------
+const handOf = inp => xrHands.find(h => h !== inp && h.active && h.held);
+function coOK(o) { const u = o.userData; if (u.mbHandle || u.panelHandle || u.hingeTab || u.strap || u.hscrew || u.part === 'kapton' || u.coverHandle || u.sliding || u.bound) return false; if (u.driver && DRV.drive && DRV.drive.d === o) return false; if (o === tool && TOOLB.dimm) return false; return true; }
+const coPassOnly = o => { const u = o.userData; return !!(u.driver || u.tool || u.qd || u.lplug || u.cableEnd); };
+const coLevel = o => { const u = o.userData; return !!(u.big || u.fan !== undefined); };
+function coCand(inp) {
+  if (!inp.active || inp.kind === 'mouse') return null; const a = handOf(inp); if (!a) return null; const o = a.held;
+  if (o.userData.co || !coOK(o)) return null; return surfDist(o, inp.pinch) < keepR(inp) + 0.01 ? o : null;
+}
+function handOver(o, from, to) { from.held = null; o.userData.heldBy = to; to.held = o; holdRel(to, o); holdLevel(to, o); SND.grab(); note('pass', { o }); }
+function coTake(o, inp) {
+  const a = o.userData.heldBy, A = PP(a).clone(), B = PP(inp).clone();
+  if (coPassOnly(o) || A.distanceTo(B) < 0.03) { handOver(o, a, inp); return; }
+  o.updateMatrixWorld(true); o.userData.co = inp; inp.coHeld = o; inp.cand = null;
+  o.userData.two = { a0: A, b0: B, p0: o.getWorldPosition(new THREE.Vector3()), q0: o.getWorldQuaternion(new THREE.Quaternion()) }; SND.grab(); note('two', { o });
+}
+const hYaw = v => Math.atan2(-v.z, v.x);
+function twoPose(inp, o) {
+  const b = o.userData.co; if (!b || !b.active) return false; const t = o.userData.two, A = PP(inp), B = PP(b);
+  const v0 = t.b0.clone().sub(t.a0), v1 = B.clone().sub(A); if (v1.length() < 0.01) return false;
+  const m0 = t.a0.clone().add(t.b0).multiplyScalar(0.5), m1 = A.clone().add(B).multiplyScalar(0.5);
+  const r = coLevel(o) ? qYaw(hYaw(v1) - hYaw(v0)) : new THREE.Quaternion().setFromUnitVectors(v0.normalize(), v1.normalize());
+  setWorldPose(o, m1.add(t.p0.clone().sub(m0).applyQuaternion(r)), r.multiply(t.q0)); return true;
+}
+function coRelease(inp) {
+  if (inp.coHeld) { const o = inp.coHeld, a = o.userData.heldBy; inp.coHeld = null; o.userData.co = null; o.userData.two = null; if (a && a.held === o) { holdRel(a, o); holdLevel(a, o); } return true; }
+  const o = inp.held; if (o && o.userData.co) { const b = o.userData.co; o.userData.co = null; o.userData.two = null; b.coHeld = null; handOver(o, inp, b); return true; }
+  return false;
+}
+function coClean(inp) { const o = inp.coHeld; if (!o) return; const a = o.userData.heldBy; if (!a || a.held !== o || o.userData.co !== inp || !a.active || !inp.active) { inp.coHeld = null; if (o.userData.co === inp) { o.userData.co = null; o.userData.two = null; } } }
+// the DIMM tool lies down where it is let go over the bench (not on the sled)
+function toolToTable(o) {
+  if (o.parent !== station) station.attach(o); const l = o.position;
+  if (l.x < BENCH.x0 + 0.05 || l.x > BENCH.x1 - 0.05 || l.z < BENCH.z0 + 0.04 || l.z > BENCH.z1 - 0.03 || l.y < BY - 0.03 || l.y > BY + 0.6) return false;
+  sledRoot.updateMatrixWorld(true); const inv = sledRoot.matrixWorld.clone().invert(), sb = new THREE.Box3();
+  sledRoot.traverse(m => { if (m.isMesh && m.visible && m.geometry) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); sb.union(m.geometry.boundingBox.clone().applyMatrix4(inv.clone().multiply(m.matrixWorld))); } });
+  const ls = sledRoot.worldToLocal(o.getWorldPosition(new THREE.Vector3())); if (ls.x > sb.min.x - 0.03 && ls.x < sb.max.x + 0.03 && ls.z > sb.min.z - 0.03 && ls.z < sb.max.z + 0.03) return false;
+  const yw = new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, q = qYaw(yw).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)));
+  o.userData.state = 'table'; animTo(o, station, V3(l.x, BY + 0.012, l.z), q, 0.25, () => SND.tick()); return true;
 }
 function goHomeAnim(o) { const h = o.userData.home; o.userData.state = 'home'; animTo(o, h.parent, h.pos, h.quat, 0.35); }
 
@@ -1373,6 +1419,7 @@ function seatDimmDesk(d) { if (!tool.userData.heldBy) { block(MSG.useTool); retu
 // ---------- per frame: whatever the hands hold ----------
 function updateHeld(inp) {
   const o = inp.held; if (!o) return; const u = o.userData;
+  if (u.co && u.two && twoPose(inp, o)) return;
   if ((u.m2 || u.coverHandle) && m2Held(inp, o)) return;
   if (u.panelHandle) { u.panelHandle.mesh.position.copy(station.worldToLocal(inp.pinch.clone().add(inp.poff))); const h = camera.getWorldPosition(new THREE.Vector3()); u.panelHandle.mesh.lookAt(h); u.panelHandle.mesh.rotation.x = 0; u.panelHandle.mesh.rotation.z = 0; return; }
   if (u.strap || u.driver || u.mbHandle) return;
@@ -4217,7 +4264,7 @@ function overlayLang() {
 
 // ===================== TEST HOOKS =====================
 window.__R = { MREC, MODX, mrecStart, mrecFinish, CHANNELS, ROUTED, SLACKS, routeTry, CHX, FANX, LINE, lineStart, lineCall, PSTN, PAV, SBINS, HSCREW, outScrews, M2, CAB, CABBY, CABLES, LEAKX, EAMS, BLANKS, GBK, OCOV, UQD, AQD, ALP, DUCTS, HOLD, TAPES, RAMP, covR, covF, COVH, bbL, bbR, pdbL, pdbR, ainic0, ainic1, e1s, dcscm, amcMod, kapton, nicCard, ioOld, ioNew, paddle, paddleBr, nicCar, gauge, tapeRoll, drvPH1, drvPH2, drvT15, BINS, FANRACK, STEPS2, GUIDED2, SOLO2, LEARN2, pinsPos, fruSeat, fruPins, m2Desk, FANSLOT, setMod: m => { S.mod = m; }, THREE, S, B, tick, PARTS, SCREWS, LATCHES, SLOTS, DIMMS, NIPPLES, J, FANS, NFC, ROPE_PTS, mb, MBH, TABS, railFrame, forceFrame, capFrame, capTray, carrier, tool, drvT10, drvT20, strap, manRet, manSup, amc, dcp, ccp, QDS, LPLUGS, sledRoot, station, camera, scene, renderer,
-  mkFakeHand, pinchStart, pinchEnd, mouse, deskHit, deskPick, mouseRay, inputs, xrHands, setModule, HOME, LEARN, GUIDED, SOLO, STEPS: STEPS1, mainP, sideP, globalClick, W, V3, startDrive, screwNeed, screwActive, expectedNext, restingDimm, MB, MBT, DIMM, DIMM_REST, slotX, SOCK, CARRIER_IN, insEntry, VOICE, panels, DM, deskCam, candidate, surfDist, grabR, wearStrap, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); } };
+  mkFakeHand, canTake, pinchStart, pinchEnd, mouse, deskHit, deskPick, mouseRay, inputs, xrHands, setModule, HOME, LEARN, GUIDED, SOLO, STEPS: STEPS1, mainP, sideP, globalClick, W, V3, startDrive, screwNeed, screwActive, expectedNext, restingDimm, MB, MBT, DIMM, DIMM_REST, slotX, SOCK, CARRIER_IN, insEntry, VOICE, panels, DM, deskCam, candidate, surfDist, grabR, wearStrap, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); } };
 
 // ===================== SOFT SHADOWS (one light over the bench, refreshed 15 times per second) =====================
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;

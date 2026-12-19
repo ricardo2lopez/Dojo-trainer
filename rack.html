@@ -2213,6 +2213,7 @@ function updateHoverGrab() {
     let c = free ? candidate(inp) : null;
     // keep the lit part while the pinch stays within 1.5 cm of it (hand tracking shakes about 1 cm)
     if (free && inp.cand && c !== inp.cand && canTakeAny(inp.cand, inp) && candDist(inp.cand, inp.pinch) < keepR(inp) && (!c || candDist(c, inp.pinch) > 0.001)) c = inp.cand;
+    if (free) { const k = coCand(inp); if (k) c = k; }
     inp.cand = c;
     // on a hanging cable: a yellow ring where the pinch will take it
     if (inp.cand && inp.cand.userData.slackKnob && inp.cand.userData.near) { inp.hb.visible = false; if (!inp.ring) { inp.ring = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.0025, 8, 24), new THREE.MeshBasicMaterial({ color: '#ffd27a', depthTest: false })); inp.ring.renderOrder = 12; inp.ring.raycast = () => { }; scene.add(inp.ring); } inp.ring.position.copy(fromRack(inp.cand.userData.near)); inp.ring.lookAt(camera.getWorldPosition(new THREE.Vector3())); inp.ring.visible = true; return; }
@@ -2233,6 +2234,7 @@ function touchPart() { if (S.firstTouchEsd === null) { S.firstTouchEsd = S.esd.w
 function pinchStart(inp) {
   audio(); inp.pdown = true; pfReset(inp);
   if (inp.held || inp.sled || inp.tug) return;
+  { const k = coCand(inp); if (k) { handOver(k, inp); return; } }
   let h = inp.hit;
   // hand: closing the fingers moves the ray; use where it pointed 0.1 s before (the button you were on)
   if (inp.isHand && inp.hh && inp.hh.length) { const t0 = performance.now() - 100; let old = null; for (const e of inp.hh) { if (e.t <= t0) old = e; else break; } if (old && old.h && old.h.kind === 'panel' && old.h.btn && !(h && h.btn)) h = old.h; }
@@ -2304,6 +2306,14 @@ function releaseSmall(inp) {
   else if (u.newScrew) { o.visible = false; o.userData.heldBy = null; return; }
   note('release', { o });
 }
+// ---------- pass a part from one hand to the other: the free hand pinches it ----------
+function coCand(inp) {
+  if (!inp.active || inp.kind === 'mouse') return null; const a = xrHands.find(h => h !== inp && h.active && h.held); if (!a) return null;
+  const o = a.held, u = o.userData; if (!o.visible) return null;
+  const ok = (u.plug && u.state === 'held') || (u.driver && !DRV.drive) || u.newScrew || u.tie; if (!ok) return null;
+  return surfDist(o, inp.pinch) < keepR(inp) + 0.01 ? o : null;
+}
+function handOver(o, to) { const from = o.userData.heldBy; if (from) from.held = null; o.userData.heldBy = to; to.held = o; to.cand = null; if (o.userData.plug) holdRel(to, o); SND.grab(); note('pass', { o }); }
 function animHome(o) { o.userData.anim = { from: o.position.clone(), fq: o.quaternion.clone(), t: 0 }; }
 function plugHome(pl) { const u = pl.userData; pl.quaternion.identity(); u.state = 'park'; u.routed = false; u.r1 = false; u.q = 0; u.anim = { from: pl.position.clone(), t: 0 }; }
 function animateHomes(dt) {

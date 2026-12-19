@@ -116,7 +116,7 @@ with sync_playwright() as p:
     for n in ["ipc.html","smt.html","index.html"]:
         c,pg,errs=page(n); pg.wait_for_timeout(1500); ok(f"{n}: no errors",not errs); print(n,errs[:3]); c.close()
     c,pg,errs=page("index.html",(390,844)); links=pg.eval_on_selector_all("a.card","els=>els.map(e=>e.getAttribute('href'))")
-    ok("home: 5 stations, each file exists",len(links)==5 and all(os.path.isfile(l) for l in links)); pg.screenshot(path="/tmp/halt/index_phone.png",full_page=True); c.close()
+    ok(f"home: 7 stations, each file exists ({len(links)})",len(links)==7 and all(os.path.isfile(l) for l in links)); pg.screenshot(path="/tmp/halt/index_phone.png",full_page=True); c.close()
     br.close()
 srv.terminate()
 fails=0

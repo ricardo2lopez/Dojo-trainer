@@ -1291,14 +1291,35 @@ function onSelect(c){
   const hit = rayHit(c); if(hit && hit.userData.onClick){ hit.userData.onClick(); updateVRPanel(); }
 }
 const tmpM = new THREE.Matrix4(), tmpM2 = new THREE.Matrix4();
+/* two hands: the second hand on the part = held with both hands, it moves and turns with them; let go of one, the other keeps it.
+   The second hand close to the first (under 3 cm) takes it over at once (pass from hand to hand). */
+const TWO = { on: false };
+const cpos = c => new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
+function grabOff(c){ c.updateMatrixWorld(); turntable.updateMatrixWorld(); c.userData.off = new THREE.Matrix4().copy(c.matrixWorld).invert().multiply(turntable.matrixWorld); }
 function startGrab(c){
-  if(!renderer.xr.isPresenting) return;
-  for(const o of ctrls) if(o!==c && o.userData.grabbing) return;      // one hand at a time
+  if(!renderer.xr.isPresenting && !window.__T_FORCE) return;
+  if(c.userData.grabbing) return;
+  const other = ctrls.find(o => o!==c && o.userData.grabbing);
   c.updateMatrixWorld(); turntable.updateMatrixWorld();
-  c.userData.off = new THREE.Matrix4().copy(c.matrixWorld).invert().multiply(turntable.matrixWorld);
-  c.userData.grabbing = true;
+  if(other){
+    other.updateMatrixWorld();
+    if(cpos(other).distanceTo(cpos(c)) < 0.03){ other.userData.grabbing = false; grabOff(c); c.userData.grabbing = true; return; }
+    Object.assign(TWO, { on: true, a: other, b: c, a0: cpos(other), b0: cpos(c), p0: turntable.getWorldPosition(new THREE.Vector3()), q0: turntable.getWorldQuaternion(new THREE.Quaternion()) });
+    c.userData.grabbing = true; return;
+  }
+  grabOff(c); c.userData.grabbing = true;
 }
-function endGrab(c){ c.userData.grabbing = false; }
+function endGrab(c){
+  c.userData.grabbing = false;
+  if(TWO.on && (TWO.a===c || TWO.b===c)){ const o = TWO.a===c ? TWO.b : TWO.a; TWO.on = false; if(o.userData.grabbing) grabOff(o); }
+}
+function updateTwo(){
+  if(!TWO.on) return; const a = TWO.a, b = TWO.b; a.updateMatrixWorld(); b.updateMatrixWorld();
+  const A = cpos(a), B = cpos(b), v0 = TWO.b0.clone().sub(TWO.a0), v1 = B.clone().sub(A); if(v1.length() < 0.01) return;
+  const m0 = TWO.a0.clone().add(TWO.b0).multiplyScalar(0.5), m1 = A.clone().add(B).multiplyScalar(0.5), r = new THREE.Quaternion().setFromUnitVectors(v0.normalize(), v1.normalize());
+  const p = m1.add(TWO.p0.clone().sub(m0).applyQuaternion(r)), q = r.multiply(TWO.q0);
+  anchor.updateMatrixWorld(); turntable.position.copy(anchor.worldToLocal(p)); turntable.quaternion.copy(anchor.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q));
+}
 function updateGrab(c){
   tmpM.multiplyMatrices(c.matrixWorld, c.userData.off);
   tmpM2.copy(anchor.matrixWorld).invert().multiply(tmpM);
@@ -1340,8 +1361,9 @@ renderer.setAnimationLoop(()=>{
     for(const c of ctrls){
       const h = rayHit(c);
       for(const b of vrButtons){ const hv = b===h; if(b.userData.hover!==hv){ b.userData.hover=hv; b.userData.redraw(); } }
-      if(c.userData.grabbing) updateGrab(c);
+      if(c.userData.grabbing && !TWO.on) updateGrab(c);
     }
+    updateTwo();
   } else controls.update();
   updateClip();
   renderer.render(scene, camera);
@@ -1349,7 +1371,7 @@ renderer.setAnimationLoop(()=>{
 addEventListener("resize", ()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
 
 /* test hooks */
-window.__T = { sweep, ctrls, startGrab, endGrab, updateGrab, rayHitsPart, vrTable, gauge3D, CLIP, MATT, KEEP, TYPES, get built(){return built;}, camera, controls, turntable, S, CRIT, DIMS, verdictFor, baseParams, setType, setDim, setClass, setMode, answer, newQuestion, EX, rebuild, renderer, scene, model, vrButtons, updateVRPanel, setLang:(l)=>{L=l;paintStatic();}, TXT };
+window.__T = { sweep, ctrls, startGrab, endGrab, updateGrab, updateTwo, TWO, rayHitsPart, vrTable, gauge3D, CLIP, MATT, KEEP, TYPES, get built(){return built;}, camera, controls, turntable, S, CRIT, DIMS, verdictFor, baseParams, setType, setDim, setClass, setMode, answer, newQuestion, EX, rebuild, renderer, scene, model, vrButtons, updateVRPanel, setLang:(l)=>{L=l;paintStatic();}, TXT };
 
 paintStatic();
 setType("chip");

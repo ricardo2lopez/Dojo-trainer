@@ -1313,6 +1313,7 @@ function grabInput(inp, obj, keepPose) {
 }
 function releaseInput(inp, silent) {
   const o = inp.held; if (!o) return;
+  if (o.userData.co) { o.userData.co.coHeld = null; o.userData.co = null; o.userData.two = null; }
   if (inp.kind === 'xr') fadeController(inp, false);
   inp.held = null; o.userData.heldBy = null;
   station.attach(o);
@@ -1345,6 +1346,8 @@ function onSelectStart(inp, squeeze) {
   const h = inp.hit;
   if (inp.kind === 'xr') {
     if (!(h && h.kind === 'panel' && h.btn) && placePinch(inp)) return;
+    if (inp.coHeld) return;
+    { const k = coCand(inp); if (k) { coTake(k, inp); return; } }
     // work at the bench first (DIMM trainer technique): the part outlined in yellow, in reach of the fingers, wins over any panel the ray touches.
     // a part held by the other hand is passed over the same way, by touching it
     const near = inp.held ? null : (inp.cand && canGrab(inp.cand) && inp.cand.userData.heldBy !== inp && grabDist(inp.cand, inp.pinch) < grabR(inp) ? inp.cand : nearestGrabbableFor(inp));
@@ -1374,7 +1377,7 @@ function pressStart(inp, btn) {
   const had = inp.held; onSelectStart(inp, btn === 'squeeze');
   if (inp.held && inp.held !== had) inp.grabBtn = btn;
 }
-function pressEnd(inp, btn) { if (inp.held && (inp.isHand || inp.grabBtn === btn)) releaseInput(inp); }
+function pressEnd(inp, btn) { if (coRelease(inp)) return; if (inp.held && (inp.isHand || inp.grabBtn === btn)) releaseInput(inp); }
 // gamepad: A/X returns the part, B/Y shows or hides the gauges; assisted mode adds thumbstick control
 const _ax = new THREE.Vector3();
 function updateGamepad(inp, dt) {
@@ -1461,6 +1464,33 @@ function grabDist(g, p) {
   });
   return best === Infinity ? new THREE.Box3().setFromObject(g).distanceToPoint(p) : best;
 }
+// ---------- two hands: the free hand pinches the part held by the other hand, apart from it = the part is held with both hands
+// and turns with them (turn it over, look at both faces); letting go of one hand leaves it in the other. Close to it = it passes over (above).
+function setWorld(o, p, q) { const par = o.parent; par.updateMatrixWorld(true); o.position.copy(par.worldToLocal(p.clone())); if (q) o.quaternion.copy(par.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q)); }
+function coCand(inp) {
+  if (inp.kind !== 'xr' || !inp.active || inp.held || inp.coHeld) return null;
+  const a = xrHands.find(h => h !== inp && h.active && h.held); if (!a) return null; const o = a.held;
+  if (!o.userData.part || o.userData.co || a.pinch.distanceTo(inp.pinch) < 0.05) return null;
+  return grabDist(o, inp.pinch) < grabR(inp) ? o : null;
+}
+function coTake(o, inp) {
+  const a = o.userData.heldBy; station.attach(o); o.updateMatrixWorld(true); o.userData.co = inp; inp.coHeld = o; inp.cand = null;
+  o.userData.two = { a0: a.pinch.clone(), b0: inp.pinch.clone(), p0: o.getWorldPosition(new THREE.Vector3()), q0: o.getWorldQuaternion(new THREE.Quaternion()) }; beep(520, 0.05);
+}
+function coRelease(inp) {
+  if (inp.coHeld) { const o = inp.coHeld, a = o.userData.heldBy; inp.coHeld = null; o.userData.co = null; o.userData.two = null; if (a && a.held === o) a.anchor.attach(o); return true; }
+  const o = inp.held; if (o && o.userData.co) { const b = o.userData.co; o.userData.co = null; o.userData.two = null; b.coHeld = null; inp.held = null; b.anchor.attach(o); b.held = o; o.userData.heldBy = b; beep(520, 0.05); return true; }
+  return false;
+}
+function updateTwo() {
+  xrHands.forEach(b => {
+    const o = b.coHeld; if (!o) return; const a = o.userData.heldBy;
+    if (!a || a.held !== o || o.userData.co !== b || !a.active || !b.active) { b.coHeld = null; if (o.userData.co === b) { o.userData.co = null; o.userData.two = null; if (a && a.held === o) a.anchor.attach(o); } return; }
+    const t = o.userData.two, A = a.pinch, B = b.pinch, v0 = t.b0.clone().sub(t.a0), v1 = B.clone().sub(A); if (v1.length() < 0.01) return;
+    const m0 = t.a0.clone().add(t.b0).multiplyScalar(0.5), m1 = A.clone().add(B).multiplyScalar(0.5), r = new THREE.Quaternion().setFromUnitVectors(v0.normalize(), v1.normalize());
+    setWorld(o, m1.add(t.p0.clone().sub(m0).applyQuaternion(r)), r.multiply(t.q0));
+  });
+}
 function nearestGrabbableFor(inp) {
   let best = null, bd = Infinity; const r = grabR(inp);
   grabbables.forEach(g => {
@@ -1487,10 +1517,11 @@ const hoverBoxes = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.BoxGeom
 function updateHoverGrab() {
   xrHands.forEach((inp, k) => {
     const hb = hoverBoxes[k];
-    inp.cand = inp.active && !inp.held && !PLACE.on ? nearestGrabbableFor(inp) : null;
+    inp.cand = inp.active && !inp.held && !inp.coHeld && !PLACE.on ? nearestGrabbableFor(inp) : null;
     // no outline in the certification run and in the Dojo "all together" stage: there the inspector works like on the line
-    if (!inp.cand || S.module === MOD5 || (S.module === MOD_DOJO && MOD_DOJO.stage === 3)) { hb.visible = false; return; }
-    const o = inp.cand; o.updateMatrixWorld(true);
+    const o = inp.coHeld || inp.cand;
+    if (!o || S.module === MOD5 || (S.module === MOD_DOJO && MOD_DOJO.stage === 3)) { hb.visible = false; return; }
+    o.updateMatrixWorld(true);
     if (o.userData.part) { // outline in the part frame, so it hugs the thin plate
       const P = o.userData.P, t = Math.max(P.t, 1) / 1000;
       const m = o.matrixWorld.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3(P.w / 1000 + 0.006, P.h / 1000 + 0.006, t + 0.006)));
@@ -5207,7 +5238,7 @@ function loop() {
   else { mouse.hit = null; inputs.forEach(inp => { if (inp.kind !== 'xr') return; updateXRInput(inp); updateGamepad(inp, dt); inp.hit = inp.active ? raycastFrom(inp) : null; updatePoke(inp); updateRayVis(inp); }); }
   updateHover();
   if (S.mode !== 'desktop') updateHoverGrab(); else hoverBoxes.forEach(b => b.visible = false);
-  updatePlace();
+  updateTwo(); updatePlace();
   if (S.mode !== 'desktop') ghostHands();
   updateXRGun();
   animateHomes(dt);
@@ -5272,7 +5303,7 @@ function setStatus(s) { document.getElementById('status').textContent = s; }
 })();
 
 // ===================== TEST HOOKS =====================
-window.__CIT = { S, M, SPEC, STR, DEF, evaluateSurface, maxViewTime, genScenario, evalScenario, setModule, MODS: { HOME, MOD1, MOD2, MOD3, MOD4, MOD5, MOD_MAT, MOD_GAP, MOD_AAA, TEACH, CLASS, TEACH1 }, TD, FIVES, DEMO: () => DEMO_HOLD, PATH, VOICE, speak, hush, voiceCycle, SRV: () => SRV, AAA, aaaCSV, evaluateGap, genGap, genAAAPart, marginality, aaaAppraiser, aaaMistakes, mainP, gaugeP, hudP, panels, inputs, mouse, grabbables, globalClick, camera, scene, station, renderer, releaseInput, grabInput, rotateHeld, heldPart, recenter, THREE, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); }, startXR, airGun, dustLeft };
+window.__CIT = { coCand, coTake, coRelease, updateTwo, onSelectStart, pressEnd, grabInput, releaseInput, xrHandsL: () => xrHands, grabbablesL: () => grabbables, S, M, SPEC, STR, DEF, evaluateSurface, maxViewTime, genScenario, evalScenario, setModule, MODS: { HOME, MOD1, MOD2, MOD3, MOD4, MOD5, MOD_MAT, MOD_GAP, MOD_AAA, TEACH, CLASS, TEACH1 }, TD, FIVES, DEMO: () => DEMO_HOLD, PATH, VOICE, speak, hush, voiceCycle, SRV: () => SRV, AAA, aaaCSV, evaluateGap, genGap, genAAAPart, marginality, aaaAppraiser, aaaMistakes, mainP, gaugeP, hudP, panels, inputs, mouse, grabbables, globalClick, camera, scene, station, renderer, releaseInput, grabInput, rotateHeld, heldPart, recenter, THREE, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); }, startXR, airGun, dustLeft };
 window.__CIT.MODS.MOD_SPEC = MOD_SPEC; window.__CIT.MODS.MOD_DOJO = MOD_DOJO; Object.assign(window.__CIT, { grabDist, nearestGrabbableFor, grabContact, updateHoverGrab, hoverBoxes, onSelectStart, PLACE, placeStart, placePinch, updatePlace, DJ, xrHands, SCORES, onSelectEnd, tdBase, tdPose, applyLight }); Object.assign(window.__CIT, { specP, BOOTH, SPL, deCMC, PAIRS, IMR_CAP, SPX, spxShow, evaluateSurface });
 
 </script>
