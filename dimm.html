@@ -55,8 +55,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.xr.enabled = true;
-renderer.xr.setFramebufferScaleFactor(1.4); // sharper image in the headset
-try { renderer.xr.setFoveation(0); } catch (e) { }
+renderer.xr.setFramebufferScaleFactor(1.2); // same as the rack: a steady frame rate (1.4 without foveation made the view shake)
+try { renderer.xr.setFoveation(0.35); } catch (e) { }
 document.getElementById('app').appendChild(renderer.domElement);
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 const PANEL_R = 2;
@@ -425,9 +425,26 @@ function slotSocket(B, name, cpu, ch, x) {
     const ox = sd * 0.122; tube([new THREE.Vector3(sd * 0.112, 0.0395, 0.081), new THREE.Vector3(ox, 0.03, 0.09), new THREE.Vector3(ox + sd * 0.008, 0.008, 0.12), new THREE.Vector3(ox + sd * 0.012, 0.004, 0.172)], 0.0017, M3.leak);
   });
 }
+{ const d = BTYPE.srv.dcp; d.userData = { grabbable: true, dcpPart: true, home: { pos: new THREE.Vector3(-0.4, MAT_Y, -0.45), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)) } }; }
+const PLATE = { on: false };
+function plateHome() { const d = BTYPE.srv.dcp; if (d.userData.heldBy) { d.userData.heldBy.held = null; d.userData.heldBy = null; } station.attach(d); d.position.copy(d.userData.home.pos); d.quaternion.copy(d.userData.home.quat); d.userData.anim = null; d.userData.state = 'home'; PLATE.on = false; }
+function plateSnap() {
+  const d = BTYPE.srv.dcp; if (d.userData.heldBy) { const h = d.userData.heldBy; if (d.userData.co) { d.userData.co.coHeld = null; d.userData.co = null; } h.held = null; d.userData.heldBy = null; }
+  BTYPE.srv.g.attach(d); d.position.set(0, 0, 0); d.quaternion.identity(); d.userData.anim = null; d.userData.state = 'placed'; PLATE.on = true; SND.latch();
+  const closed = swiSlots().map(n => sockets.find(x => x.name === n)).filter(so => so && !bothOpen(so));
+  if (closed.length) { S.plateClosed = (S.plateClosed || 0) + 1; SND.bad(); notify('plateClosed', closed[0]); } else notify('plate');
+}
+// held near its place on the board (4 cm, about 20 degrees): it drops onto the board
+function updatePlate() {
+  const d = BTYPE.srv.dcp, h = d.userData.heldBy; if (S.type !== 'srv' || !h || h.kind === 'mouse') return;
+  const tp = BTYPE.srv.g.getWorldPosition(new THREE.Vector3()), tq = BTYPE.srv.g.getWorldQuaternion(new THREE.Quaternion());
+  if (d.getWorldPosition(new THREE.Vector3()).distanceTo(tp) < 0.04 && d.getWorldQuaternion(new THREE.Quaternion()).angleTo(tq) < 0.35) plateSnap();
+}
+const swiSlots = () => S.module === GUIDED ? SWI_G.slots : S.module === SOLO ? SW().slots : [];
 function setBoardType(ty) {
   S.type = ty; BTYPE.std.g.visible = ty === 'std'; BTYPE.srv.g.visible = ty === 'srv';
   sockets.splice(0, sockets.length, ...BTYPE[ty].socks);
+  BTYPE.srv.dcp.visible = ty === 'srv'; if (ty === 'srv' && !PLATE.on) plateHome();
   dimmTool.visible = ty === 'srv';
 }
 
@@ -669,6 +686,7 @@ function updateHoverGrab() {
 }
 function grabInput(inp, obj, keepPose = true) {
   if (S.type === 'srv' && obj.userData.dimm && !obj.userData.socket && (sockets.some(s => s.dimm && !(s.seated[0] && s.seated[1])) || inputs.some(i => i !== inp && i.held && i.held.userData.dimm))) { S.oneBlocks = (S.oneBlocks || 0) + 1; SND.bad(); notify('oneDimm', obj); return; }
+  if (obj.userData.dcpPart && PLATE.on) { if (sockets.some(s => s.dimm)) { SND.bad(); notify('dimmsUnder'); return; } PLATE.on = false; obj.userData.state = 'held'; }
   if (obj.userData.heldBy) releaseInput(obj.userData.heldBy, true);
   if (inp.held) releaseInput(inp, true);
   if (obj.userData.socket) removeFromSocket(obj);
@@ -676,7 +694,7 @@ function grabInput(inp, obj, keepPose = true) {
   if (inp.kind === 'mouse') { scene.attach(obj); mouseHoldPose(obj); }
   else {
     if (obj.userData.dtool && obj.parent === station) { const e = new THREE.Euler().setFromQuaternion(obj.quaternion, 'YXZ'); obj.quaternion.setFromEuler(new THREE.Euler(0, e.y, 0)); obj.position.copy(station.worldToLocal(inp.pinch.clone())).sub(new THREE.Vector3(0, 0.058, 0).applyQuaternion(obj.quaternion)); obj.updateMatrixWorld(true); }
-    inp.anchor.attach(obj); if (!keepPose) obj.position.set(0, 0, 0);
+    inp.anchor.attach(obj); if (!keepPose || (obj.userData.strap && inp.kind === 'xr')) obj.position.set(0, 0, 0);
     if (obj.userData.dtool) { obj.userData.rawP = obj.position.clone(); obj.userData.rawQ = obj.quaternion.clone(); }
   }
   inp.held = obj; obj.userData.heldBy = inp;
@@ -765,7 +783,7 @@ function coCand(inp) {
 function handOver(o, from, to) { from.held = null; to.anchor.attach(o); to.held = o; o.userData.heldBy = to; to.cand = null; if (o.userData.dtool) { o.userData.rawP = o.position.clone(); o.userData.rawQ = o.quaternion.clone(); } SND.grab(); notify('pass', o); }
 function coTake(o, inp) {
   const a = o.userData.heldBy, A = a.pinch.clone(), B = inp.pinch.clone();
-  if (!o.userData.dimm || A.distanceTo(B) < 0.03) { handOver(o, a, inp); return; }
+  if (!(o.userData.dimm || o.userData.dcpPart) || A.distanceTo(B) < 0.03) { handOver(o, a, inp); return; }
   station.attach(o); o.updateMatrixWorld(true); o.userData.co = inp; inp.coHeld = o; inp.cand = null;
   o.userData.two = { a0: A, b0: B, p0: o.getWorldPosition(new THREE.Vector3()), q0: o.getWorldQuaternion(new THREE.Quaternion()) }; SND.grab(); notify('two', o);
 }
@@ -855,6 +873,7 @@ cvs.addEventListener('pointerdown', ev => {
   if (h.kind === 'lamp') { toggleLamp(); return; }
   if (h.kind === 'tester') { testerTouch(); return; }
   if (mouse.held && mouse.held.userData.loupe && (h.kind === 'latch' || h.kind === 'socket' || h.kind === 'sdimm')) { const so = h.so || (h.d && h.d.userData.socket); if (so && so.dimm) { const pt = h.point || so.inner.localToWorld(new THREE.Vector3((h.i ? 1 : -1) * SOCK.PIV, 10, 0)); deskLoupeCheck(so, pt); } return; }
+  if (mouse.held && mouse.held.userData.dcpPart) { plateSnap(); return; }
   if (h.kind === 'latch') { deskLatch(h.so, h.i); return; }
   if (mouse.held && mouse.held.userData.dimm && (h.kind === 'socket' || h.kind === 'sdimm')) { const so = h.kind === 'socket' ? h.so : h.d.userData.socket; deskInsert(so); return; }
   if (mouse.held && mouse.held.userData.strap) { wearStrap(null); return; }
@@ -889,6 +908,7 @@ function openLatchSide(so, i) { // opening a latch levers that end of the DIMM u
 }
 function deskLatch(so, i) {
   const L = so.latches[i];
+  if (S.type === 'srv' && PLATE.on) { SND.bad(); notify('latchUnder', so); return; }
   if (L.a > SOCK.LAT_OPEN / 2) { const m = latchMin(so, i); animLatch(so, i, m, m === 0 ? 'latch' : 'soft'); notify('latchClose', so, i); }
   else { animLatch(so, i, SOCK.LAT_OPEN, 'soft'); openLatchSide(so, i); notify('latchOpen', so, i); }
 }
@@ -928,6 +948,7 @@ function damageAt(so) {
   so.key.material.emissive.set('#ff0000'); notify('damage', so);
 }
 function deskInsert(so) {
+  if (S.type === 'srv' && !PLATE.on) { SND.bad(); S.plateFirst = (S.plateFirst || 0) + 1; notify('plateFirst', so); return; }
   const d = mouse.held; if (!d) return;
   if (so.dimm) { notify('occupied', so); SND.bad(); return; }
   if (!bothOpen(so)) { notify('latchesClosed', so); SND.bad(); return; }
@@ -963,6 +984,7 @@ function checkCapture(dt) {
       if (!best || Math.abs(r.p.z) < Math.abs(best.r.p.z)) best = { so, r };
     }
     if (!best) return;
+    if (S.type === 'srv' && !PLATE.on) { if (hintT <= 0) { hintT = 2; SND.bad(); S.plateFirst = (S.plateFirst || 0) + 1; notify('plateFirst', best.so); } return; }
     if (!bothOpen(best.so)) { if (hintT <= 0) { hintT = 2; SND.bad(); notify('latchesClosed', best.so); } return; }
     if (best.r.p.y < SOCK.TOP + 2.5) insertDimm(best.so, d, best.r.rev);
   });
@@ -975,6 +997,7 @@ function updateFingers(dt) {
     const pushing = [0, 0], blockedPush = [false];
     so.latches.forEach((L, i) => {
       if (L.anim) return;
+      if (S.type === 'srv' && PLATE.on) { if (!L.lockHintT || S.time - L.lockHintT > 4) tips.forEach(tp => { const l = so.inner.worldToLocal(tp.p.clone()); if (Math.abs(l.x - L.side * SOCK.PIV) < 8 && Math.abs(l.z) < 5 && l.y < 30 && l.y > 0) { L.lockHintT = S.time; SND.bad(); notify('latchUnder', so); } }); return; }
       const pv = new THREE.Vector3(L.side * SOCK.PIV, 1.2, 0); let touch = false;
       tips.forEach(tp => {
         const l = so.inner.worldToLocal(tp.p.clone()), vx = l.x - pv.x, vy = l.y - pv.y, r = Math.hypot(vx, vy), f = Math.atan2(L.side * vx, vy);
@@ -1038,9 +1061,7 @@ function wearStrap(inp) {
 }
 function checkStrapWear() {
   const h = strap.userData.heldBy; if (!h || h.kind !== 'xr') return;
-  const other = xrHands.find(i => i !== h && i.active && i.wrist); if (!other) return;
-  const w = other.wrist.getWorldPosition(new THREE.Vector3()), s = strap.getWorldPosition(new THREE.Vector3());
-  if (w.distanceTo(s) < 0.08) wearStrap(other);
+  for (const o of xrHands) { if (o === h || !o.active) continue; const w = o.wristPos || (o.wrist && o.wrist.visible !== false ? o.wrist.getWorldPosition(new THREE.Vector3()) : null); if (w && w.distanceTo(h.pinch) < 0.09) { wearStrap(o); return; } }
 }
 function testerTouch() {
   TESTER.t = 2.5;
@@ -1133,7 +1154,7 @@ function header(p, title) {
 function footer(p) {
   const y = p.pxH - 72; let x = 24;
   if (S.mode !== 'desktop') {
-    p.btn('place', x, y, 210, 56, PLACE.on ? t('placeCancel') : t('place'), PLACE.on ? 'hi' : ''); x += 218; p.btn('hup', x, y, 150, 56, t('hUp')); x += 158; p.btn('hdn', x, y, 150, 56, t('hDn')); x += 158;
+    p.btn('place', x, y, 210, 56, PLACE.on ? t('placeCancel') : PLACE.undo ? t('placeUndo') + ' ' + Math.ceil(PLACE.undo.t) + ' s' : t('place'), PLACE.on || PLACE.undo ? 'hi' : ''); x += 218; p.btn('hup', x, y, 150, 56, t('hUp')); x += 158; p.btn('hdn', x, y, 150, 56, t('hDn')); x += 158;
     p.btn('turnL', x, y, 132, 56, t('turnL')); x += 140; p.btn('turnR', x, y, 132, 56, t('turnR')); x += 140;
     p.btn('exitxr', p.pxW - 176, y, 152, 56, t('exitXR'), 'bad');
   } else p.text(t('deskHelp'), 24, y - 8, 19, C_DIM, 400, p.pxW - 48);
@@ -1144,7 +1165,7 @@ function globalClick(id) {
   if (id === 'recenter') { recenter(); return; }
   if (id === 'turnL') { turnStep(1); return; }
   if (id === 'turnR') { turnStep(-1); return; }
-  if (id === 'place') { if (PLACE.on) placeCancel(true); else placeStart(); return; }
+  if (id === 'place') { if (PLACE.on) placeCancel(); else if (PLACE.undo) placeUndo(); else placeStart(); return; }
   if (id === 'hup') { station.position.y += 0.03; return; }
   if (id === 'hdn') { station.position.y -= 0.03; return; }
   if (id === 'exitxr') { const s = renderer.xr.getSession(); if (s) s.end(); return; }
@@ -1377,9 +1398,9 @@ const PAGES = [
 // server board (type 2): the board, the fins, the DIMM tool and one DIMM at a time; then the shared checks
 const onB = (x, y, z) => () => showcase.worldToLocal(BTYPE.srv.g.localToWorld(new THREE.Vector3(x, y, z)));
 const PAGES_SRV = [PAGES[0], PAGES[1], PAGES[2],
-  { say: X2('This is the compute sled board. One CPU in the center and 16 DIMM slots in two banks of 8: H to A on the left, I to P on the right. The DIMM cold plate is already installed: its fins stand between the slots.', 'Esta es la tarjeta del compute sled. Un CPU al centro y 16 slots de DIMM en dos bancos de 8: de H a A a la izquierda, de I a P a la derecha. La cold plate de DIMM ya esta instalada: sus aletas estan entre los slots.'),
+  { say: X2('This is the compute sled board. One CPU in the center and 16 DIMM slots in two banks of 8: H to A on the left, I to P on the right. The order is: first open the latches of your slots, then put the DIMM cold plate on the board, and only then the DIMMs. With the cold plate on, the latches cannot move: its fins stand between the slots.', 'Esta es la tarjeta del compute sled. Un CPU al centro y 16 slots de DIMM en dos bancos de 8: de H a A a la izquierda, de I a P a la derecha. El orden es: primero abre los seguros de tus slots, luego pon la cold plate de DIMM en la tarjeta, y solo entonces las DIMM. Con la cold plate puesta, los seguros ya no se mueven: sus aletas estan entre los slots.'),
     title: X2('The compute sled board', 'La tarjeta del compute sled'),
-    body: X2('1 CPU, 2 banks of 8 slots. The fins of the DIMM cold plate stand between the slots. The SWI tells you which slot to use.', '1 CPU, 2 bancos de 8 slots. Las aletas de la cold plate de DIMM estan entre los slots. La SWI te dice que slot usar.'),
+    body: X2('1 CPU, 2 banks of 8 slots. Order: 1 open the latches, 2 the DIMM cold plate, 3 the DIMMs with the tool.', '1 CPU, 2 bancos de 8 slots. Orden: 1 abre los seguros, 2 la cold plate de DIMM, 3 las DIMM con la herramienta.'),
     swi: true,
     set() {
       scTag(X2('CPU0', 'CPU0'), '#9aa1a8', onB(0, 0.03, 0), scP(0, 0.06, 0.05));
@@ -1488,7 +1509,7 @@ function resetWorld(types, revs) {
   S.esd = { worn: false, tested: false, wristObj: null }; TESTER.t = 0;
   S.lamp.on = false; S.lamp.level = 0; applyLamp();
   station.attach(loupe); loupe.position.copy(loupe.userData.home.pos); loupe.quaternion.copy(loupe.userData.home.quat); loupe.userData.anim = null;
-  S.goldTouches = 0; S.damages = 0; S.oneBlocks = 0; resetTool();
+  S.goldTouches = 0; S.damages = 0; S.oneBlocks = 0; S.plateClosed = 0; S.plateFirst = 0; resetTool(); if (S.type === 'srv') plateHome();
   (types || []).forEach((ty, i) => {
     if (!ty) return;
     const d = makeDimm(ty, 'd' + i); dimms.push(d); grabbables.push(d); putInTray(d, i);
@@ -1540,6 +1561,11 @@ const GSTEPS_SRV = [gsk('strap'), gsk('test'), gsk('light'), gsk('swi'), gsk('op
   { k: 'press', say: X2('Step 9. Put the foot of the tool on the center of the top edge of the DIMM and push straight down. Both latches close by themselves with a click. Do not close the latches with your fingers.', 'Paso 9. Pon el pie de la herramienta al centro de la orilla de arriba de la DIMM y empuja derecho hacia abajo. Los dos seguros se cierran solos con un click. No cierres los seguros con los dedos.'), t: X2('Press the center with the tool', 'Presiona el centro con la herramienta'), b: X2('Foot of the tool on the center, push straight down until both latches click.', 'Pie de la herramienta al centro, empuja derecho hasta que los dos seguros hagan click.') },
   Object.assign({}, gsk('check'), { say: X2(gsk('check').say.en.replace('Step 9', 'Step 10'), gsk('check').say.es.replace('Paso 9', 'Paso 10')) }),
   gsk('done')];
+(() => { const rn = (st, n) => Object.assign({}, st, { say: X2(st.say.en.replace(/Step \d+/, 'Step ' + n), st.say.es.replace(/Paso \d+/, 'Paso ' + n)) });
+  const plate = { k: 'plate', say: X2('Step 6. The latches are open: now put the DIMM cold plate on the board. Take it from the bench with both hands and lower it straight onto the board, over the CPU. With the cold plate on, the latches cannot move.', 'Paso 6. Los seguros estan abiertos: ahora pon la cold plate de DIMM en la tarjeta. Tomala de la mesa con las dos manos y bajala derecha sobre la tarjeta, sobre el CPU. Con la cold plate puesta, los seguros ya no se mueven.'),
+    t: X2('Put on the DIMM cold plate', 'Pon la cold plate de DIMM'), b: X2('Latches open first. Lower the cold plate straight onto the board.', 'Primero los seguros abiertos. Baja la cold plate derecha sobre la tarjeta.') };
+  const k = GSTEPS_SRV.map(x => x.k), at = k.indexOf('pick'); GSTEPS_SRV.splice(at, 0, plate);
+  GSTEPS_SRV.forEach((st, i) => { if (st.k !== 'done' && /Step \d+/.test(st.say.en)) GSTEPS_SRV[i] = rn(st, i + 1); }); })();
 const ST = () => S.type === 'srv' ? GSTEPS_SRV : GSTEPS;
 const GUIDED = {
   title: () => t('m2'), i: 0, msg: null,
@@ -1557,7 +1583,7 @@ const GUIDED = {
     const k = this.step(), so = this.so;
     // highlights for the current step
     hlStrap.position.copy(strap.position); glowPulse(hlStrap.material, k === 'strap' && !S.esd.worn);
-    hlAt(k === 'tool' && !dimmTool.userData.heldBy ? dimmTool : k === 'test' ? TESTER.plate : k === 'light' && !S.lamp.on ? LAMP.sw : k === 'pick' ? dimms.find(d => d.userData.cap === 64 && d.userData.state === 'tray' && !d.userData.anim && d.parent === station) : k === 'check' && !loupe.userData.heldBy ? loupe : null, 0.02, true);
+    hlAt(k === 'plate' && !PLATE.on ? BTYPE.srv.dcp : k === 'tool' && !dimmTool.userData.heldBy ? dimmTool : k === 'test' ? TESTER.plate : k === 'light' && !S.lamp.on ? LAMP.sw : k === 'pick' ? dimms.find(d => d.userData.cap === 64 && d.userData.state === 'tray' && !d.userData.anim && d.parent === station) : k === 'check' && !loupe.userData.heldBy ? loupe : null, 0.02, true);
     glowPulse(so.glow.material, ['swi', 'open', 'insert'].includes(k));
     so.latches.forEach((L, i) => glowPulse(L.glow.material, (k === 'open' && !latchOpen(L)) || (k === 'check' && !(so.checked && so.checked[i]))));
     showGhost(k === 'insert' && !so.dimm ? so : null);
@@ -1565,7 +1591,7 @@ const GUIDED = {
     const pick = dimms.find(d => d.userData.cap === 64 && d.userData.state === 'tray' && !d.userData.anim && d.parent === station);
     pointAt(k === 'strap' && !S.esd.worn ? [wp(strap).add(new THREE.Vector3(0, 0.02, 0))] : k === 'test' ? [wp(TESTER.plate)] : k === 'light' && !S.lamp.on ? [wp(LAMP.sw)] :
       k === 'open' ? [0, 1].filter(i => !latchOpen(so.latches[i])).map(i => ends(i ? 1 : -1)) : k === 'pick' && pick && !inputs.some(i => i.held === pick) ? [pick.userData.inner.localToWorld(new THREE.Vector3(0, DIM.H, 0))] :
-      k === 'insert' && !so.dimm ? [so.g.localToWorld(new THREE.Vector3(0, 0.05, 0))] : k === 'tool' && !dimmTool.userData.heldBy ? [wp(dimmTool).add(new THREE.Vector3(0, 0.03, 0))] : k === 'press' && S.type === 'srv' ? (so.seated[0] && so.seated[1] ? [] : [so.inner.localToWorld(new THREE.Vector3(0, SOCK.TOP + DIM.H, 0))]) : k === 'press' ? [0, 1].filter(i => !so.seated[i]).map(i => topEnd(i ? 1 : -1)) :
+      k === 'insert' && !so.dimm ? [so.g.localToWorld(new THREE.Vector3(0, 0.05, 0))] : k === 'plate' && !PLATE.on ? [BTYPE.srv.g.localToWorld(new THREE.Vector3(0, 0.08, 0))] : k === 'tool' && !dimmTool.userData.heldBy ? [wp(dimmTool).add(new THREE.Vector3(0, 0.03, 0))] : k === 'press' && S.type === 'srv' ? (so.seated[0] && so.seated[1] ? [] : [so.inner.localToWorld(new THREE.Vector3(0, SOCK.TOP + DIM.H, 0))]) : k === 'press' ? [0, 1].filter(i => !so.seated[i]).map(i => topEnd(i ? 1 : -1)) :
       k === 'check' ? (loupe.userData.heldBy ? [0, 1].filter(i => !(so.checked && so.checked[i])).map(i => ends(i ? 1 : -1)) : [wp(loupe)]) : []);
     if (k === 'check') loupeChecks(dt);
     // step checks
@@ -1576,6 +1602,7 @@ const GUIDED = {
     else if (k === 'pick') { const h = inputs.find(i => i.held && i.held.userData.dimm); if (h && h.held.userData.cap === 64 && !h.held.userData.gold) this.next(); }
     else if (k === 'insert' && so.dimm && !so.blocked) this.next();
     else if (k === 'tool' && dimmTool.userData.heldBy) this.next();
+    else if (k === 'plate' && PLATE.on) this.next();
     else if (k === 'press' && so.seated[0] && so.seated[1] && so.latches.every(L => L.a < 0.01 && !L.anim)) { this.wait = (this.wait || 0) + dt; if (this.wait > 0.4) { this.wait = 0; this.next(); } }
     else if (k === 'check' && so.checked && so.checked[0] && so.checked[1]) this.next();
   },
@@ -1587,6 +1614,10 @@ const GUIDED = {
     else if (ev === 'insert' && c) this.say('Reversed: the notch does not match the key. Do not push. Take it out, turn it around and try again.', 'Volteada: la muesca no coincide con la guia. No empujes. Sacala, voltea la DIMM e intenta de nuevo.');
     if (ev === 'forceWrong') this.say('Stop pushing. It is reversed.', 'Deja de empujar. Esta volteada.');
     if (ev === 'damage') { S.damages++; this.say('You forced a reversed DIMM: the DIMM is damaged. Start again.', 'Forzaste una DIMM volteada: la DIMM se dano. Empieza de nuevo.'); this.failed = true; }
+    if (ev === 'latchUnder') this.say('The cold plate is on: the latches cannot move. Take the cold plate off to open them.', 'La cold plate esta puesta: los seguros no se mueven. Quita la cold plate para abrirlos.');
+    if (ev === 'plateFirst') this.say('First the DIMM cold plate on the board, then the DIMM.', 'Primero la cold plate de DIMM en la tarjeta, despues la DIMM.');
+    if (ev === 'plateClosed') this.say('The latches of the slot were closed under the cold plate. Take the cold plate off, open both latches, and put it back.', 'Los seguros del slot quedaron cerrados bajo la cold plate. Quita la cold plate, abre los dos seguros y vuelvela a poner.');
+    if (ev === 'dimmsUnder') this.say('There are DIMMs in the slots: the cold plate stays on.', 'Hay DIMM en los slots: la cold plate se queda puesta.');
     if (ev === 'needTool') this.say('Use the DIMM tool: your thumbs do not fit between the fins.', 'Usa la herramienta de DIMM: tus pulgares no caben entre las aletas.');
     if (ev === 'oneDimm') this.say('One DIMM at a time: finish the DIMM in the slot first.', 'Una DIMM a la vez: primero termina la DIMM del slot.');
     if (ev === 'seat' && k === 'press' && S.type === 'srv') { }
@@ -1609,7 +1640,7 @@ const GUIDED = {
     if (st.k === 'done') p.btn('toSolo', 24, by, 320, 76, t('toSolo'), 'hi');
     p.btn('grestart', p.pxW - 304, by, 280, 76, t('restart'), this.failed ? 'hi' : '');
   },
-  side(p) { if (['swi', 'open', 'pick', 'insert', 'tool', 'press', 'check', 'done'].includes(this.step())) swiCard(p, SWI_G, this.so.dimm && this.so.seated.every(Boolean) ? { 'CPU0 A1': C_OK } : null); else statusSide(p); },
+  side(p) { if (['swi', 'open', 'plate', 'pick', 'insert', 'tool', 'press', 'check', 'done'].includes(this.step())) swiCard(p, SWI_G, this.so.dimm && this.so.seated.every(Boolean) ? { 'CPU0 A1': C_OK } : null); else statusSide(p); },
   sig() { const so = this.so; return [this.i, so.d.map(Math.round).join(), so.latches.map(L => Math.round(L.a * 10)).join(), S.esd.worn, S.esd.tested, S.lamp.on, S.lamp.level].join('|'); },
   onClick(id) { if (id === 'gok' && this.step() === 'swi') this.next(); if (id === 'toSolo') setModule(SOLO); if (id === 'grestart') { this.failed = false; this.enter(); } },
   onLang() { speak(tx(ST()[this.i].say)); },
@@ -1657,6 +1688,7 @@ const SOLO = {
       ['damage', this.damage === 0, X2(this.damage ? `${this.damage} DIMM damaged by force` : 'No damage', this.damage ? `${this.damage} DIMM danada por fuerza` : 'Sin dano')],
       ['gold', !S.goldTouches, X2(S.goldTouches ? `Gold contacts touched ${S.goldTouches} times` : 'Gold never touched', S.goldTouches ? `Tocaste el dorado ${S.goldTouches} veces` : 'Nunca tocaste el dorado')],
       ['loupe', installed.length > 0 && !notChecked.length, X2(notChecked.length ? `Not checked with the magnifier: ${notChecked.length}` : 'All checked with the magnifier', notChecked.length ? `Sin revisar con lupa: ${notChecked.length}` : 'Todas revisadas con lupa')],
+      ...(S.type === 'srv' ? [['order', !S.plateClosed && !S.plateFirst, X2(S.plateClosed || S.plateFirst ? `Order broken: latches closed under the cold plate ${S.plateClosed} times, DIMM before the cold plate ${S.plateFirst} times` : 'Latches open, then the cold plate, then the DIMMs', S.plateClosed || S.plateFirst ? `Orden roto: seguros cerrados bajo la cold plate ${S.plateClosed} veces, DIMM antes de la cold plate ${S.plateFirst} veces` : 'Seguros abiertos, luego la cold plate, luego las DIMM')]] : []),
       ...(S.type === 'srv' ? [['one', !S.oneBlocks, X2(S.oneBlocks ? `Took a DIMM ${S.oneBlocks} times with another one not finished` : 'One DIMM at a time', S.oneBlocks ? `Tomaste una DIMM ${S.oneBlocks} veces con otra sin terminar` : 'Una DIMM a la vez')]] : []),
       ['time', this.t <= STD_TIME, X2(`Time ${fmtT(this.t)} / standard ${fmtT(STD_TIME)}`, `Tiempo ${fmtT(this.t)} / estandar ${fmtT(STD_TIME)}`)],
     ];
@@ -1673,7 +1705,7 @@ const SOLO = {
     let y = BODY_Y;
     if (this.phase === 'brief') {
       y = p.text(LANG === 'es' ? 'Coloca 10 DIMM segun la SWI del panel derecho. Sin ayudas. Sigue el metodo:' : 'Install 10 DIMMs as the SWI on the right panel shows. No hints. Follow the method:', 24, y, 28, '#e8eef4', 500, p.pxW - 48) + 6;
-      y = p.text(LANG === 'es' ? (S.type === 'srv' ? 'Pulsera y prueba, luz 500 lux, capacidad y color, slot correcto, abrir seguros, muesca, bajar entre las aletas, presionar el centro con la herramienta de DIMM hasta que los seguros cierren solos (click), una DIMM a la vez, revisar los seguros con lupa.' : 'Pulsera y prueba, luz 500 lux, capacidad y color, slot correcto, abrir seguros, muesca, presionar hasta que los seguros cierren solos (click), revisar los seguros con lupa.') + ' Puedes preparar el material primero: girar las DIMM en la charola y moverlas de slot. El tiempo corre desde Iniciar.' : (S.type === 'srv' ? 'Strap and test, 500 lux light, capacity and color, right slot, open the latches, notch, down between the fins, press the center with the DIMM tool until the latches close by themselves (click), one DIMM at a time, check the latches with the magnifier.' : 'Strap and test, 500 lux light, capacity and color, right slot, open the latches, notch, press until the latches close by themselves (click), check the latches with the magnifier.') + ' You may prepare the material first: turn DIMMs in the tray and move them between tray slots. The time counts from Start.', 24, y, 26, C_HI, 600, p.pxW - 48) + 8;
+      y = p.text(LANG === 'es' ? (S.type === 'srv' ? 'Pulsera y prueba, luz 500 lux, capacidad y color, slot correcto, abrir seguros, muesca, luego la cold plate de DIMM, bajar entre las aletas, presionar el centro con la herramienta de DIMM hasta que los seguros cierren solos (click), una DIMM a la vez, revisar los seguros con lupa.' : 'Pulsera y prueba, luz 500 lux, capacidad y color, slot correcto, abrir seguros, muesca, presionar hasta que los seguros cierren solos (click), revisar los seguros con lupa.') + ' Puedes preparar el material primero: girar las DIMM en la charola y moverlas de slot. El tiempo corre desde Iniciar.' : (S.type === 'srv' ? 'Strap and test, 500 lux light, capacity and color, right slot, open the latches, notch, then the DIMM cold plate, down between the fins, press the center with the DIMM tool until the latches close by themselves (click), one DIMM at a time, check the latches with the magnifier.' : 'Strap and test, 500 lux light, capacity and color, right slot, open the latches, notch, press until the latches close by themselves (click), check the latches with the magnifier.') + ' You may prepare the material first: turn DIMMs in the tray and move them between tray slots. The time counts from Start.', 24, y, 26, C_HI, 600, p.pxW - 48) + 8;
       p.text((LANG === 'es' ? 'Tiempo estandar: ' : 'Standard time: ') + fmtT(STD_TIME), 24, y + 4, 40, '#7fd1ff', 800);
       p.btn('sstart', 24, p.pxH - 170, 300, 76, t('start'), 'hi'); return;
     }
@@ -1730,51 +1762,47 @@ addEventListener('keydown', ev => { if (S.mode !== 'desktop') return; if (ev.key
 // ===================== PLACE THE STATION ON THE REAL TABLE =====================
 // A ring follows the fingertip (or the controller). It turns green at a table height; a pinch there puts the board
 // center on that point, at that height, facing the trainee. In passthrough it starts by itself.
-Object.assign(STR.en, { place: 'Place station', placeT: 'Place the station', placeB: 'Touch the top of your real table with your fingertip and pinch. The ring turns green at a good table height.', placeLow: 'Too low or too high for a table: move the ring to the table top.', placeCancel: 'Cancel', placed: 'Station placed.' });
-Object.assign(STR.es, { place: 'Colocar estacion', placeT: 'Coloca la estacion', placeB: 'Toca la superficie de tu mesa real con la punta del dedo y haz un pellizco. El anillo se pone verde a una buena altura de mesa.', placeLow: 'Muy bajo o muy alto para una mesa: lleva el anillo a la superficie de la mesa.', placeCancel: 'Cancelar', placed: 'Estacion colocada.' });
-const PLACE = { on: false, p: new THREE.Vector3(), ok: false, minY: 0.55, maxY: 1.2 };
+Object.assign(STR.en, { place: 'Align', placeUndo: 'Undo', placeT: 'Place the station', placeB: 'Point at the floor where you want the front of the bench and pinch. The frame shows the bench.', placeLow: 'Too low or too high for a table: move the ring to the table top.', placeCancel: 'Cancel', placed: 'Station placed.' });
+Object.assign(STR.es, { place: 'Alinear', placeUndo: 'Deshacer', placeT: 'Coloca la estacion', placeB: 'Apunta al piso donde quieres el frente de la mesa y haz un pellizco. El cuadro muestra la mesa.', placeLow: 'Muy bajo o muy alto para una mesa: lleva el anillo a la superficie de la mesa.', placeCancel: 'Cancelar', placed: 'Estacion colocada.' });
+// ---- place the station like the rack: a frame of the bench on the floor follows your ray; pinch (or the trigger) puts the
+// station there, the bench front on the frame front, facing you. Undo for 10 s. Higher and Lower still set the bench height.
+const PLACE = { on: false, p: null, undo: null };
 {
   const g = new THREE.Group(); g.visible = false; scene.add(g);
-  const mat = new THREE.MeshBasicMaterial({ color: '#ffc04d', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.062, 48), mat); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 10; g.add(ring);
-  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.008, 20), mat); dot.rotation.x = -Math.PI / 2; dot.renderOrder = 10; g.add(dot);
-  const tag = mkTag(0.3, 0.07, 640); tag.bg = 'rgba(8,12,16,0.92)'; tag.mesh.position.y = 0.09; g.add(tag.mesh);
-  Object.assign(PLACE, { g, mat, tag });
+  const gm = new THREE.MeshBasicMaterial({ color: '#46d17a', transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide });
+  const r = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.16, 40), gm); r.rotation.x = -Math.PI / 2; r.renderOrder = 40; g.add(r);
+  const lm = new THREE.LineBasicMaterial({ color: '#e8eef4', transparent: true, opacity: 0.8, depthTest: false });
+  const pts = [[-1.5 / 2, 0], [1.5 / 2, 0], [1.5 / 2, -0.8], [-1.5 / 2, -0.8]].map(([x, z]) => new THREE.Vector3(x, 0.01, z));
+  const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), lm); l.renderOrder = 40; g.add(l);
+  const ar = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 3), gm); ar.rotation.x = Math.PI / 2; ar.position.set(0, 0.02, 0.35); ar.renderOrder = 40; g.add(ar);
+  const c = document.createElement('canvas'); c.width = 500; c.height = 100; const x = c.getContext('2d'); x.fillStyle = '#46d17a'; x.fillRect(0, 0, 500, 100); x.fillStyle = '#0b1a10'; x.font = '800 54px sans-serif'; x.textAlign = 'center'; x.fillText('BENCH FRONT', 250, 70);
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+  const lb = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.1), new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthTest: false })); lb.rotation.x = -Math.PI / 2; lb.position.set(0, 0.012, -0.12); lb.renderOrder = 41; g.add(lb);
+  PLACE.g = g;
 }
-function placeStart() { PLACE.on = true; PLACE.g.visible = true; PLACE.lastOk = null; PLACE.saved = { p: station.position.clone(), r: station.rotation.y }; speak(t('placeB')); mainP.dirty = true; }
-function placeCancel(restore) { if (restore && PLACE.saved) { station.position.copy(PLACE.saved.p); station.rotation.set(0, PLACE.saved.r, 0); } PLACE.on = false; PLACE.g.visible = false; mainP.dirty = true; }
-function placeTip() { // fingertip of the right hand first, then any hand, then a controller
-  const order = xrHands.slice().sort((a, b) => (b.handed === 'right') - (a.handed === 'right'));
-  for (const inp of order) { if (!inp.active) continue; const tp = inp.tips.find(t => t.f === 'index-finger-tip') || inp.tips[0]; if (tp) return tp.p; }
-  if (window.__D_PLACE_TIP) return new THREE.Vector3(...window.__D_PLACE_TIP);
-  return null;
+const PLACE_FZ = -0.1; // bench front in the station frame
+function placeHit(inp) { if (!inp || !inp.active || !inp.o || !inp.d || inp.d.y > -0.05) return null; const fy = station.position.y, k = (fy - inp.o.y) / inp.d.y; if (k <= 0 || k > 8) return null; return inp.o.clone().addScaledVector(inp.d, k); }
+function placeSrc() { const w = window.__PLACE_RAY; if (w) return { active: true, o: new THREE.Vector3(...w[0]), d: new THREE.Vector3(...w[1]).normalize() }; return xrHands.find(i => i.active && i.handed === 'right' && !i.held) || xrHands.find(i => i.active && !i.held) || null; }
+function placeStart() {  PLACE.on = true; PLACE.p = null; speak(t('placeB')); mainP.dirty = true; }
+function placeCancel() { PLACE.on = false; PLACE.g.visible = false; mainP.dirty = true; }
+function updatePlace(dt) {
+  if (PLACE.undo) { const was = Math.ceil(PLACE.undo.t); PLACE.undo.t -= dt || 0.016; if (PLACE.undo.t <= 0) PLACE.undo = null; if (!PLACE.undo || Math.ceil(PLACE.undo.t) !== was) mainP.dirty = true; }
+  if (!PLACE.on) { if (PLACE.g.visible) PLACE.g.visible = false; return; }
+  const p = placeHit(placeSrc()); PLACE.g.visible = !!p; PLACE.p = p; if (!p) return;
+  const h = camera.getWorldPosition(new THREE.Vector3()); PLACE.g.position.copy(p); PLACE.g.rotation.set(0, Math.atan2(h.x - p.x, h.z - p.z), 0);
 }
-function updatePlace() {
-  if (!PLACE.on) return;
-  const p = placeTip(); if (!p) return;
-  PLACE.p.copy(p); PLACE.g.position.copy(p); PLACE.ok = p.y > PLACE.minY && p.y < PLACE.maxY;
-  PLACE.mat.color.set(PLACE.ok ? '#46d17a' : '#ffc04d');
-  const head = camera.getWorldPosition(new THREE.Vector3()); PLACE.tag.mesh.lookAt(head);
-  if (PLACE.ok) placePose(p); // live preview: the whole station, with its screens, follows the ring and faces you
-  if (PLACE.lastOk !== PLACE.ok) { PLACE.lastOk = PLACE.ok; PLACE.tag.render = q => q.text(PLACE.ok ? t('placeT') : t('placeLow'), 18, 18, 34, PLACE.ok ? C_OK : C_MID, 800, q.pxW - 36); PLACE.tag.draw(); }
+function placeAt(p) {
+  PLACE.undo = { p: station.position.clone(), r: station.rotation.y, t: 10 };
+  const yaw = PLACE.g.rotation.y; station.rotation.set(0, yaw, 0); station.position.set(p.x - Math.sin(yaw) * PLACE_FZ, station.position.y, p.z - Math.cos(yaw) * PLACE_FZ);
+  placeCancel(); SND.ok(); speak(t('placed'));
 }
-function placePose(p) {
-  // face the trainee: direction from the head to the point, or the head direction when the point is right under the head
-  const head = camera.getWorldPosition(new THREE.Vector3()), f = p.clone().sub(head); f.y = 0;
-  if (f.length() < 0.25) { camera.getWorldDirection(f); f.y = 0; }
-  if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
-  station.rotation.set(0, Math.atan2(-f.x, -f.z), 0);
-  // board center (station local) lands on the touched point; the bench top lands at the table height
-  const bc = new THREE.Vector3(BOARD.pos.x, MAT_Y, BOARD.pos.z).applyEuler(station.rotation);
-  station.position.copy(p).sub(bc);
-}
-function placeAt(p) { placePose(p); placeCancel(); SND.ok(); speak(t('placed')); }
-// a pinch while placing puts the station there (only at a table height)
-function placePinch(inp) { if (!PLACE.on) return false; if (PLACE.ok) placeAt(PLACE.p.clone()); else SND.bad(); return true; }
+function placeUndo() { if (!PLACE.undo) return; station.position.copy(PLACE.undo.p); station.rotation.set(0, PLACE.undo.r, 0); PLACE.undo = null; mainP.dirty = true; }
+// a pinch while placing puts the station where the frame is
+function placePinch(inp) { if (!PLACE.on) return false; const p = placeHit(window.__PLACE_RAY ? placeSrc() : inp) || PLACE.p; if (p) { PLACE.g.rotation.set(0, Math.atan2(camera.position.x - p.x, camera.position.z - p.z), 0); const h = camera.getWorldPosition(new THREE.Vector3()); PLACE.g.rotation.set(0, Math.atan2(h.x - p.x, h.z - p.z), 0); placeAt(p.clone()); } else SND.bad(); return true; }
 
 // ===================== LOOP =====================
 const clock = new THREE.Clock();
-grabbables.push(strap, loupe, dimmTool);
+grabbables.push(strap, loupe, dimmTool, BTYPE.srv.dcp);
 let recenterIn = -1;
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.1); S.time += dt; S.frame++;
@@ -1784,7 +1812,7 @@ function loop() {
   updateHover();
   if (S.mode !== 'desktop') { ghostHands(); updateHandDots(); }
   animateHomes(dt); animateLatches(dt);
-  updatePlace(); updateTurn(dt); updateTwo(); updateToolPress(dt); checkCapture(dt); updatePulls(); updateFingers(dt); checkStrapWear(); updateTester(dt); updateCord(); updateLoupe();
+  updatePlace(dt); updateTurn(dt); updateTwo(); updatePlate(); updateToolPress(dt); checkCapture(dt); updatePulls(); updateFingers(dt); checkStrapWear(); updateTester(dt); updateCord(); updateLoupe();
   if (S.module && S.module.update) S.module.update(dt);
   if (S.frame % 8 === 0) {
     const sig = (S.module && S.module.sig ? S.module.sig() : '') + '|' + PLACE.on + '|' + LANG + '|' + S.esd.worn + S.esd.tested + S.lamp.on + S.lamp.level + '|' + inputs.map(i => i.active + '' + (i.held ? 1 : 0)).join('');
@@ -1794,6 +1822,33 @@ function loop() {
   if (recenterIn > 0 && --recenterIn === 0) recenter();
   renderer.render(scene, camera);
 }
+// ---------- frame rate: the fixed small meshes of every part are merged by material, so the Quest draws a few meshes
+// per part instead of hundreds (a low frame rate made the view shake). Moving pieces (anything with a name or userData,
+// hidden pieces, instanced, multi-material and see-through meshes) keep their own mesh. The originals stay, hidden.
+function freezeDeco(root, skip) {
+  if (skip && skip(root)) return 0;
+  const bound = o => !!(o.name || Object.keys(o.userData).length || !o.visible || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || o.isLine || o.isPoints);
+  const ok = o => o.isMesh && !bound(o) && !Array.isArray(o.material) && o.material && !o.material.transparent && o.geometry && o.geometry.attributes.position && !o.geometry.morphAttributes.position;
+  const groups = new Map(), subs = [];
+  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert();
+  const walk = o => o.children.forEach(c => {
+    if (bound(c)) { subs.push(c); return; }
+    if (ok(c)) { const g = c.geometry, key = c.material.uuid + '|' + Object.keys(g.attributes).sort().join(',') + (g.index ? 'i' : 'n') + (c.castShadow ? 's' : '') + (c.receiveShadow ? 'r' : ''); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(c); }
+    walk(c);
+  });
+  walk(root);
+  let saved = 0;
+  groups.forEach(list => {
+    if (list.length < 2) return;
+    const geos = list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; });
+    let mg = null; try { mg = mergeGeometries(geos, false); } catch (e) { mg = null; } geos.forEach(g => g.dispose()); if (!mg) return;
+    const m = new THREE.Mesh(mg, list[0].material); m.name = '__frozen'; m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; m.raycast = () => { }; m.renderOrder = list[0].renderOrder;
+    root.add(m); list.forEach(o => { o.visible = false; o.userData.frozen = true; }); saved += list.length - 1;
+  });
+  subs.forEach(c => { if (c.name !== '__frozen') saved += freezeDeco(c, skip); });
+  return saved;
+}
+{ const sk = o => o === showcase || !!(o.userData.panel); window.__FROZEN = freezeDeco(station, sk) + grabbables.reduce((n, g) => n + freezeDeco(g, sk), 0) + freezeDeco(BTYPE.srv.g, sk) + freezeDeco(BTYPE.std.g, sk); }
 renderer.setAnimationLoop(loop);
 setupXRInputs();
 // translucent real hand meshes, so the trainee sees the fingers in VR and in passthrough
@@ -1865,7 +1920,7 @@ function overlayLang() {
   document.getElementById('bLang').onclick = () => { LANG = LANG === 'en' ? 'es' : 'en'; overlayLang(); panels.forEach(p => p.dirty = true); };
 })();
 // ===================== TEST HOOKS =====================
-window.__D = { dimmTool, setBoardType, BTYPE, TOOLP, coTake, coCand, coRelease, updateTwo, xrHands, PAGES_SRV, GSTEPS_SRV, SWI_S2, grabDist, nearestGrabbable, hoverBoxes, trayDrop, setTraySlot, trayOccupant, trayRevOf, deskTrayDrop, TURN, turnStep, turnStart, turnEnd, boardEdgeAt, PLACE, placeStart, placeAt, placeCancel, S, THREE, scene, camera, station, board, sockets, dimms, inputs, mouse, grabbables, strap, loupe, LOUPE, TESTER, LAMP, SOCK, DIM, MODS: { HOME, LEARN, GUIDED, SOLO }, PAGES, GSTEPS, SWI_S, STD_TIME, setModule, globalClick, grabInput, releaseInput, insertDimm, removeFromSocket, pinchStart, pinchEnd, updatePulls, deskInsert, deskPress, deskLatch, setLatch, bothOpen, locked, wearStrap, testerTouch, toggleLamp, luxAtBoard, relPose, mainP, sideP, panels, VOICE, speak, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); }, startXR, xrHands: () => xrHands, DM, showcase, SC, renderer };
+window.__D = { PLATE, plateSnap, plateHome, updatePlate, dimmTool, setBoardType, BTYPE, TOOLP, coTake, coCand, coRelease, updateTwo, xrHands, PAGES_SRV, GSTEPS_SRV, SWI_S2, grabDist, nearestGrabbable, hoverBoxes, trayDrop, setTraySlot, trayOccupant, trayRevOf, deskTrayDrop, TURN, turnStep, turnStart, turnEnd, boardEdgeAt, PLACE, placeStart, placeAt, placeCancel, S, THREE, scene, camera, station, board, sockets, dimms, inputs, mouse, grabbables, strap, loupe, LOUPE, TESTER, LAMP, SOCK, DIM, MODS: { HOME, LEARN, GUIDED, SOLO }, PAGES, GSTEPS, SWI_S, STD_TIME, setModule, globalClick, grabInput, releaseInput, insertDimm, removeFromSocket, pinchStart, pinchEnd, updatePulls, deskInsert, deskPress, deskLatch, setLatch, bothOpen, locked, wearStrap, testerTouch, toggleLamp, luxAtBoard, relPose, mainP, sideP, panels, VOICE, speak, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); }, startXR, xrHands: () => xrHands, DM, showcase, SC, renderer };
 
 </script>
 </body>

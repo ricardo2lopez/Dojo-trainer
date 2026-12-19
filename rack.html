@@ -2233,8 +2233,9 @@ function touchPart() { if (S.firstTouchEsd === null) { S.firstTouchEsd = S.esd.w
 // ---------- pinch ----------
 function pinchStart(inp) {
   audio(); inp.pdown = true; pfReset(inp);
-  if (inp.held || inp.sled || inp.tug) return;
+  if (inp.held || inp.sled || inp.tug || inp.cartDrag) return;
   { const k = coCand(inp); if (k) { handOver(k, inp); return; } }
+  if (cartGrab(inp)) return;
   let h = inp.hit;
   // hand: closing the fingers moves the ray; use where it pointed 0.1 s before (the button you were on)
   if (inp.isHand && inp.hh && inp.hh.length) { const t0 = performance.now() - 100; let old = null; for (const e of inp.hh) { if (e.t <= t0) old = e; else break; } if (old && old.h && old.h.kind === 'panel' && old.h.btn && !(h && h.btn)) h = old.h; }
@@ -2253,7 +2254,7 @@ function pinchStart(inp) {
   if (h && h.kind === 'load' && loadDragOn()) { startLoadDrag(inp); return; }
 }
 function pinchEnd(inp) {
-  inp.pdown = false;
+  inp.pdown = false; inp.cartDrag = null;
   if (inp.loadDrag) endLoadDrag(inp);
   if (inp.tug) inp.tug = null;
   if (inp.sled) sledRelease(inp);
@@ -4616,28 +4617,57 @@ const actW = o => o.getWorldPosition(new THREE.Vector3());
 // 8 x M5 captive screws with T25 (partial 0.1 Nm, then full 3.5 Nm after the cross bars), cross bars 10 x M5 with T10 at 3.5 Nm, leak tray 0.6 Nm.
 const CC = { cc: [], xb: [], lt: {}, tool: { bit: 'T10', nm: 3.5 }, def: [], anims: [], mode: 'done' };
 const ccStage = new THREE.Group(); rackRoot.add(ccStage); ccStage.visible = false;
-const ccStagePos = i => new THREE.Vector3(0.62 + i * 0.105, 0.07 + CCK.H / 2, -0.95);
-const xbStagePos = j => new THREE.Vector3(0.82, 0.80 + j * 0.045, -1.32);
-const ltStagePos = () => new THREE.Vector3(0.82, 0.95, -1.32);
+// Level 4: the cartridge cart waits right behind the rack, by the cables (rear corner); the rack turns so its rear faces you.
+// The cart has a handle: pinch it and drag the cart on the floor. Cross bars and leak tray on a small table at the other rear corner.
+const CART = { off: new THREE.Vector3(), base: new THREE.Vector3(0.54, 0, -0.8) };
+const ccStagePos = i => new THREE.Vector3(0.38 + i * 0.105, 0.07 + CCK.H / 2, -0.8).add(CART.off);
+const xbStagePos = j => new THREE.Vector3(-0.55, 0.80 + j * 0.045, -0.8);
+const ltStagePos = () => new THREE.Vector3(-0.55, 0.95, -0.8);
 const ccHungPos = i => new THREE.Vector3(CCG[i].cx, (CCK.y0 + CCK.y1) / 2 + 0.03, CCK.CZ - 0.45);
 const ccAllTq = v => CC.cc.every(c => c.st === 'bay' && (v === 'part' ? c.tq !== 'none' : c.tq === 'full'));
 const ccDone = () => ccAllTq('full') && CC.cc.every(c => !c.cover) && CC.xb.every(x => x.st === 'on' && x.tq) && CC.lt.st === 'on' && CC.lt.tq;
 {
-  const plat = box(0.5, 0.05, 0.3, M.cart || M.post); plat.position.set(0.78, 0.025, -0.95); ccStage.add(plat);
-  const tbl = box(0.42, 0.03, 0.22, M.cart || M.post); tbl.position.set(0.82, 0.76, -1.32); ccStage.add(tbl);
-  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => { const l = box(0.02, 0.76, 0.02, M.post); l.position.set(0.82 + a * 0.19, 0.38, -1.32 + b * 0.09); ccStage.add(l); });
-  const beam = box(0.08, 0.08, 1.4, new THREE.MeshStandardMaterial({ color: '#f2c12e', roughness: 0.5 })); beam.position.set(0.3, 2.45, -0.95); ccStage.add(beam);
-  const lb = mkLabel(0.34, 0.05, 700, 'CABLE CARTRIDGES 48 kg - CRANE + 2', { bg: '#ffd400' }); lb.rotation.y = Math.PI; lb.position.set(0.78, 0.2, -1.12); ccStage.add(lb);
-  const lb2 = mkLabel(0.3, 0.04, 600, 'CROSS BARS + LEAK TRAY', { bg: '#ffd400' }); lb2.rotation.y = Math.PI; lb2.position.set(0.82, 0.66, -1.44); ccStage.add(lb2);
+  const cart = new THREE.Group(); cart.position.copy(CART.base); ccStage.add(cart); CART.g = cart;
+  const plat = box(0.5, 0.05, 0.3, M.cart || M.post); plat.position.set(0, 0.025, 0); cart.add(plat);
+  // the handle: a post on the rear side of the cart (your side once the rack is turned) with a yellow grip
+  const post = box(0.025, 0.85, 0.025, M.post); post.position.set(0, 0.45, -0.17); cart.add(post);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 16), new THREE.MeshStandardMaterial({ color: '#f2c12e', roughness: 0.5 })); grip.rotation.z = Math.PI / 2; grip.position.set(0, 0.88, -0.17); cart.add(grip); CART.grip = grip;
+  const gl = mkLabel(0.2, 0.035, 500, 'PULL HERE', { bg: '#ffd400' }); gl.rotation.y = Math.PI; gl.position.set(0, 0.95, -0.185); cart.add(gl);
+  const lb = mkLabel(0.34, 0.05, 700, 'CABLE CARTRIDGES 48 kg - CRANE + 2', { bg: '#ffd400' }); lb.rotation.y = Math.PI; lb.position.set(0, 0.2, -0.16); cart.add(lb);
+  const tbl = box(0.42, 0.03, 0.22, M.cart || M.post); tbl.position.set(-0.55, 0.76, -0.8); ccStage.add(tbl);
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => { const l = box(0.02, 0.76, 0.02, M.post); l.position.set(-0.55 + a * 0.19, 0.38, -0.8 + b * 0.09); ccStage.add(l); });
+  const beam = box(1.4, 0.08, 0.08, new THREE.MeshStandardMaterial({ color: '#f2c12e', roughness: 0.5 })); beam.position.set(0.1, 2.45, -0.75); ccStage.add(beam);
+  const lb2 = mkLabel(0.3, 0.04, 600, 'CROSS BARS + LEAK TRAY', { bg: '#ffd400' }); lb2.rotation.y = Math.PI; lb2.position.set(-0.55, 0.66, -0.92); ccStage.add(lb2);
 }
 const craneLines = CCG.map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6), M.dark); m.visible = false; m.raycast = () => { }; rackRoot.add(m); return m; });
 function ccDef(k, id, en, es, soft) { CC.def.push({ k, id, t: S.clock, text: X2(en, es) }); defect('cc', id, CCG[0] ? CCG[0].g.position.clone() : null, X2(en, es)); if (soft) hint(X2(en, es)); else block(X2(en, es)); }
 function ccAnim(o, to, dur, then) { CC.anims = CC.anims.filter(a => a.o !== o); CC.anims.push({ o, from: o.position.clone(), to: to.clone(), t: 0, dur, then }); }
 function ccUpdate(dt) {
+  updateCart();
+  if (CC.mode === 'stage' && !CC.turnedBack && ccDone()) { CC.turnedBack = true; S.yawT = 0; hint(X2('Cartridges, cross bars and leak tray done: the rack turns to the front for the servers.', 'Cartuchos, barras y charola de fugas listos: el rack gira al frente para los servidores.')); }
   CC.anims.slice().forEach(a => { a.t = Math.min(1, a.t + dt / a.dur); const k = a.t * a.t * (3 - 2 * a.t); a.o.position.lerpVectors(a.from, a.to, k); if (a.t >= 1) { CC.anims.splice(CC.anims.indexOf(a), 1); if (a.then) a.then(); } });
   CCG.forEach((c, i) => { const s = CC.cc[i], ln = craneLines[i]; ln.visible = !!(s && s.hooked); if (ln.visible) { const top = c.g.position.clone().add(new THREE.Vector3(0, CCK.H / 2 + 0.035, 0)), h = 2.42 - top.y; ln.scale.y = Math.max(0.01, h); ln.position.set(top.x, top.y + h / 2, top.z); } });
 }
+// drag the cart by its handle (hands or controllers): it slides on the floor, never into the rack
+function cartGrab(inp) {
+  if (CC.mode !== 'stage' || !ccStage.visible || !inp.active || inp.kind === 'mouse') return false;
+  if (CART.grip.getWorldPosition(new THREE.Vector3()).distanceTo(inp.pinch) > 0.07) return false;
+  inp.cartDrag = { p0: toRack(inp.pinch), off0: CART.off.clone() }; SND.grab(); return true;
+}
+function updateCart() {
+  inputs.forEach(inp => {
+    const c = inp.cartDrag; if (!c) return; if (!inp.active) { inp.cartDrag = null; return; }
+    const d = toRack(inp.pinch).sub(c.p0), off = c.off0.clone().add(new THREE.Vector3(d.x, 0, d.z));
+    off.x = Math.max(-1.4, Math.min(0.6, off.x)); off.z = Math.max(-0.6, Math.min(1.6, off.z));
+    const x0 = CART.base.x + off.x - 0.25, x1 = x0 + 0.5, z0 = CART.base.z + off.z - 0.2, z1 = z0 + 0.4;
+    if (x1 > -RK.W / 2 - 0.02 && x0 < RK.W / 2 + 0.02 && z1 > RK.REAR - 0.02 && z0 < RK.FRONT + 0.02) return; // not into the rack
+    CART.off.copy(off); CART.g.position.copy(CART.base).add(off);
+    CCG.forEach((g, i) => { if (CC.cc[i] && CC.cc[i].st === 'stage' && !CC.anims.some(a => a.o === g.g)) g.g.position.copy(ccStagePos(i)); });
+  });
+}
 function ccReset(mode) {
+  CART.off.set(0, 0, 0); if (CART.g) CART.g.position.copy(CART.base); inputs.forEach(i => { i.cartDrag = null; }); CC.turnedBack = false;
+  if (mode === 'stage') { S.yawT = Math.PI; hint(X2('The rack turns: the cable cartridges wait on the cart at its rear. Pull the cart by its yellow handle if you want it closer.', 'El rack gira: los cartuchos de cable esperan en el carrito atras. Jala el carrito de su manija amarilla si lo quieres mas cerca.')); }
   CC.mode = mode; CC.def = []; CC.anims = []; CC.tool = { bit: 'T10', nm: 3.5 }; S.tool = 'hand';
   const st = mode === 'stage';
   CCG.forEach((c, i) => { CC.cc[i] = { st: st ? 'stage' : 'bay', tq: st ? 'none' : 'full', cover: st, pins: 'ok', hooked: false, h2: {} }; c.cov.visible = st; c.g.position.copy(st ? ccStagePos(i) : c.bay); });
@@ -5864,7 +5894,7 @@ function reportZip() { const ses = renderer.xr.getSession && renderer.xr.getSess
 
 lastRunUI();
 // ===================== TEST HOOKS =====================
-window.__R = { STANDS, wiPageForObj, mainP, raycastFrom, RAY_MAX, startPressure, standFree, rackRoot, loadKnob, layMoves, arrangeTime, logEv, ctlP, loadPick, loadFree, floorHit, LIFTER_REF: () => LIFTER, cartBar, jsonOnly, lastRunUI, saveRun, packRun, unpackRun, idbGet, placeAlign, alignHit, ALIGN, pageDone, canTake, canTake, wristP, xrHands, withJ, spaghetti, turnRack, BHOOKS, hookHi, seqImg, fullPageOf, plugHome, REC, recBegin, recFinish, makeReport, reportZip, dpmo, OPP, defect, setBrake, brakeLever, BUNDLES, BCLIPS, BINS, hangBundle, releaseBundle, takeKit, FULLT, KITS, kitCart, kitHang, kitLeft, cord, ESD_JACK, POPS_M: () => POPS.map(t => t.mesh), panelShot: (which, w = 860, h = 200) => { const P = new Panel(w / 860 * 0.56, h / 860 * 0.56, w, false); P.render = q => { const y = (which === 'press' ? pressBlock : linkBlock)(q, 16); }; P.draw(); return P.c.toDataURL('image/png'); }, liftP, FULLG, wiShot, WI_CV, wiProj, ICONS, TERMS, liftJog, grabR, room, STEP, stepPlat, liftP, LIFTER, liftHandle, carriage, LIFT_HOME, LIFT_DOCK, liftAligned, liftJog, liftTray, lift, screwStand, HOLE_RINGS, updatePinch, dockPos, clkP, tryPlace, SCREW_TYPES, SCREWBINS, removeJumper, FULL, tqP, HOOKS, screwBin, newScrew, makeJumper, jmpOk, hookStand, hlBox, ARROW, hlStrap, startLink, linkSig, POPS, GHOST, MSG, GSAY, GDET, ROUTE, CALL, RINGS, handles, ALL_SPEECH: () => [...PAGES.map(p => p.say), ...Object.values(GSAY), ...Object.values(GUIDED1.sayMap), ...Object.values(FG_SAY), ...Object.values(MSG)], S, THREE, scene, camera, station, rackRoot, cart, sleds, plugs, ports, SLOTS, slotById, driver, strap, inputs, mouse, mkFakeHand, pinchStart, pinchEnd, tick, setModule, globalClick, MODS: { HOME, LEARN, GUIDED, SOLO, GUIDED1, SOLO1, FULLG, FULL, FULLT, REPAIR }, ACTS, CC, CCG, XBG, LTG, ccDone, R5, r5Lines, r5Tool, toolClick, ccDrive, r5Lever, r5Report, corrPlug, jmpOk, latchPlug, setLed, portOf, plugsOf, trayOf, ccPages, REL_RING, liftRisky, GSTEPS, PAGES, toRack, fromRack, portO, tie, tieBin: cart.userData.tieBin, screwWorld, plugCenterW, plugBack, SEAT_Q, ENTRY_Z, SEAT_Z, SL, RK, mainP, sideP, panels, VOICE, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); }, renderer, DM, deskCam, deskHit, deskPick, mouseRay, startPressure, turnRack, atRear, atFront, DRV, CART_SLOT, DRV_TIPL, drvBase, drvHome, guideSled, GL, drvPosture, updateCable };
+window.__R = { CART, cartGrab, updateCart, STANDS, wiPageForObj, mainP, raycastFrom, RAY_MAX, startPressure, standFree, rackRoot, loadKnob, layMoves, arrangeTime, logEv, ctlP, loadPick, loadFree, floorHit, LIFTER_REF: () => LIFTER, cartBar, jsonOnly, lastRunUI, saveRun, packRun, unpackRun, idbGet, placeAlign, alignHit, ALIGN, pageDone, canTake, canTake, wristP, xrHands, withJ, spaghetti, turnRack, BHOOKS, hookHi, seqImg, fullPageOf, plugHome, REC, recBegin, recFinish, makeReport, reportZip, dpmo, OPP, defect, setBrake, brakeLever, BUNDLES, BCLIPS, BINS, hangBundle, releaseBundle, takeKit, FULLT, KITS, kitCart, kitHang, kitLeft, cord, ESD_JACK, POPS_M: () => POPS.map(t => t.mesh), panelShot: (which, w = 860, h = 200) => { const P = new Panel(w / 860 * 0.56, h / 860 * 0.56, w, false); P.render = q => { const y = (which === 'press' ? pressBlock : linkBlock)(q, 16); }; P.draw(); return P.c.toDataURL('image/png'); }, liftP, FULLG, wiShot, WI_CV, wiProj, ICONS, TERMS, liftJog, grabR, room, STEP, stepPlat, liftP, LIFTER, liftHandle, carriage, LIFT_HOME, LIFT_DOCK, liftAligned, liftJog, liftTray, lift, screwStand, HOLE_RINGS, updatePinch, dockPos, clkP, tryPlace, SCREW_TYPES, SCREWBINS, removeJumper, FULL, tqP, HOOKS, screwBin, newScrew, makeJumper, jmpOk, hookStand, hlBox, ARROW, hlStrap, startLink, linkSig, POPS, GHOST, MSG, GSAY, GDET, ROUTE, CALL, RINGS, handles, ALL_SPEECH: () => [...PAGES.map(p => p.say), ...Object.values(GSAY), ...Object.values(GUIDED1.sayMap), ...Object.values(FG_SAY), ...Object.values(MSG)], S, THREE, scene, camera, station, rackRoot, cart, sleds, plugs, ports, SLOTS, slotById, driver, strap, inputs, mouse, mkFakeHand, pinchStart, pinchEnd, tick, setModule, globalClick, MODS: { HOME, LEARN, GUIDED, SOLO, GUIDED1, SOLO1, FULLG, FULL, FULLT, REPAIR }, ACTS, CC, CCG, XBG, LTG, ccDone, R5, r5Lines, r5Tool, toolClick, ccDrive, r5Lever, r5Report, corrPlug, jmpOk, latchPlug, setLed, portOf, plugsOf, trayOf, ccPages, REL_RING, liftRisky, GSTEPS, PAGES, toRack, fromRack, portO, tie, tieBin: cart.userData.tieBin, screwWorld, plugCenterW, plugBack, SEAT_Q, ENTRY_Z, SEAT_Z, SL, RK, mainP, sideP, panels, VOICE, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); }, renderer, DM, deskCam, deskHit, deskPick, mouseRay, startPressure, turnRack, atRear, atFront, DRV, CART_SLOT, DRV_TIPL, drvBase, drvHome, guideSled, GL, drvPosture, updateCable };
 </script>
 </body>
 </html>

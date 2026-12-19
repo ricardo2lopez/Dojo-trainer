@@ -1,5 +1,5 @@
 # Needs: pip playwright; npm i three@0.160.0 in /tmp/cdn. HALT for the compute sled changes of Dec 2026:
-# no board photo left on any part, the pencil driver seats perpendicular on the screw and drives it with a hand,
+# no board photo left on any part, the pencil driver is straight (tip down) from the moment it is taken, seats on the screw and drives it with a hand,
 # the manifold thumbscrews sit on the ears (visible, not inside the bar), the CPU leak cord stays off the DIMM slots, DIMMs still install.
 from playwright.sync_api import sync_playwright
 import subprocess, time, os, re, json
@@ -46,7 +46,7 @@ with sync_playwright() as p:
       const head=sc.g.getWorldPosition(new T.Vector3()); const q=new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2+0.5,0.3,0)); h.anchorQ.copy(q);
       const tipOff=new T.Vector3(0,0,-0.12); const want=head.clone().add(new T.Vector3(0.012,0.015,0.008));
       let perp=0, dist=1;
-      for(let k=0;k<12;k++){ const dir=new T.Vector3(0,0,-1).applyQuaternion(q); h.pinch.copy(want.clone().addScaledVector(dir,-0.12)); h.tipP=h.pinch.clone(); await w(60);
+      for(let k=0;k<12;k++){ h.pinch.copy(want.clone().add(new T.Vector3(0,0.12,0))); h.tipP=h.pinch.clone(); await w(60);
         if (R.DRV ? R.DRV.drive : sc.st!=='done') { const ax=new T.Vector3(0,0,-1).applyQuaternion(d.getWorldQuaternion(new T.Quaternion())); const tipW=d.localToWorld(new T.Vector3(0,0,-0.12)); perp=Math.max(perp, ax.dot(new T.Vector3(0,-1,0))); dist=Math.min(dist, tipW.distanceTo(sc.g.getWorldPosition(new T.Vector3()))); } }
       for(let k=0;k<30 && sc.st!=='done';k++) await w(100);
       return { held: h.held===d, perp, dist, st: sc.st }; })()""")
@@ -55,8 +55,8 @@ with sync_playwright() as p:
     ok(f"pencil driver: drives the thumbscrew to torque with the hand ({r.get('st')})", r.get("st") == "done")
     # far from any screw, the driver follows the hand (no snap)
     r2 = pg.evaluate("""(async()=>{ const R=__R, T=R.THREE, w=ms=>new Promise(r=>setTimeout(r,ms)); const h=R.xrHands[R.xrHands.length-1], d=R.drvT10; const q=new T.Quaternion().setFromEuler(new T.Euler(-0.4,0.2,0)); h.anchorQ.copy(q); h.pinch.set(0,1.3,0.3); await w(300);
-      const ax=new T.Vector3(0,0,-1).applyQuaternion(d.getWorldQuaternion(new T.Quaternion())), hd=new T.Vector3(0,0,-1).applyQuaternion(q); return ax.dot(hd); })()""")
-    ok(f"pencil driver follows the hand away from the screws ({r2:.3f})", r2 > 0.99)
+      const ax=new T.Vector3(0,0,-1).applyQuaternion(d.getWorldQuaternion(new T.Quaternion())), p=d.getWorldPosition(new T.Vector3()); return [ax.y, p.distanceTo(h.pinch)]; })()""")
+    ok(f"pencil driver stays straight (tip down) with the hand tilted, and follows the hand ({r2})", r2[0] < -0.999 and r2[1] < 0.01)
     pg.evaluate("for (let i = 0; i < 30; i++) __R.setModule([__R.HOME,__R.LEARN,__R.GUIDED,__R.SOLO,__R.LEARN2,__R.GUIDED2,__R.SOLO2][i % 7])"); pg.wait_for_timeout(1000)
     ok("no errors", not errs); print(errs[:4])
     br.close()

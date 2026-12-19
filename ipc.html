@@ -1152,7 +1152,7 @@ async function startXR(mode){
   await renderer.xr.setSession(session);
   scene.background = mode==="immersive-ar" ? null : BG;
   vrPanel.visible = true; vrTable.visible = true; gauge3D.visible = true; updateVRPanel();
-  session.addEventListener("end", ()=>{ scene.background = BG; vrPanel.visible=false; vrTable.visible=false; gauge3D.visible=false; for(const c of ctrls) c.userData.grabbing=false; });
+  session.addEventListener("end", ()=>{ rig.position.set(0,0,0); rig.rotation.set(0,0,0); PLACE.on = false; PLACE.undo = null; PLACE.g.visible = false; scene.background = BG; vrPanel.visible=false; vrTable.visible=false; gauge3D.visible=false; for(const c of ctrls) c.userData.grabbing=false; });
 }
 $("btnVR").onclick=()=>startXR("immersive-vr");
 $("btnAR").onclick=()=>startXR("immersive-ar");
@@ -1199,8 +1199,8 @@ function vrButton(label, x, y, w, h, onClick, isOn, color, parent=vrPanel){
   });
   m.position.set(x,y,0.002); m.userData.onClick=onClick; parent.add(m); vrButtons.push(m); return m;
 }
-const bg = canvasPlane(0.46,0.74,(ctx,W,H)=>{ rrect(ctx,0,0,W,H,30); ctx.fillStyle="rgba(14,19,22,.92)"; ctx.fill(); });
-bg.position.y = -0.04; vrPanel.add(bg);
+const bg = canvasPlane(0.46,0.82,(ctx,W,H)=>{ rrect(ctx,0,0,W,H,30); ctx.fillStyle="rgba(14,19,22,.92)"; ctx.fill(); });
+bg.position.y = -0.08; vrPanel.add(bg);
 const info = canvasPlane(0.42,0.13,(ctx,W,H)=>{
   const r = verdictFor(S.type,S.dim,S.cls,S.params||baseParams(S.type));
   const hidden = S.mode==="exam" && !EX.answered;
@@ -1237,9 +1237,43 @@ vrButton(()=>t("exitXR"), 0.105, -0.325, 0.2, BH, ()=>{ const s=renderer.xr.getS
 const hint = canvasPlane(0.42,0.03,(ctx,W,H)=>{ ctx.fillStyle="#9fb0b6"; ctx.font="500 20px Segoe UI, Arial"; ctx.textBaseline="middle"; ctx.fillText(t("grabHint"),8,H/2); });
 hint.position.set(0,-0.375,0.003); vrPanel.add(hint);
 
+
 /* class table panel on the right, and the class gauge above the part */
 const vrTable = new THREE.Group(); vrTable.visible=false;
 vrTable.position.set(0.56,1.3,-0.48); vrTable.rotation.y = -Math.PI/5.5; scene.add(vrTable);
+
+/* place the station like the rack: Align shows a frame of the station on the floor at the end of the ray; the trigger puts the
+   station there (its front on the frame front) facing you. Undo for 10 s. The part, this panel and the class table move together. */
+const rig = new THREE.Group(); scene.add(rig); [anchor, vrPanel, vrTable].forEach(o => rig.attach(o));
+const PLACE = { on: false, p: null, undo: null, FZ: -0.25 };
+{
+  const g = new THREE.Group(); g.visible = false; scene.add(g);
+  const gm = new THREE.MeshBasicMaterial({ color: '#46d17a', transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide });
+  const r = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.16, 40), gm); r.rotation.x = -Math.PI / 2; r.renderOrder = 40; g.add(r);
+  const pts = [[-0.7, 0], [0.7, 0], [0.7, -0.7], [-0.7, -0.7]].map(([x, z]) => new THREE.Vector3(x, 0.01, z));
+  const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#e8eef4', transparent: true, opacity: 0.8, depthTest: false })); l.renderOrder = 40; g.add(l);
+  const ar = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 3), gm); ar.rotation.x = Math.PI / 2; ar.position.set(0, 0.02, 0.35); ar.renderOrder = 40; g.add(ar);
+  const lb = canvasPlane(0.5, 0.1, (ctx, W, H) => { ctx.fillStyle = '#46d17a'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#0b1a10'; ctx.font = '800 54px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(L === 'es' ? 'FRENTE' : 'FRONT', W / 2, 70); }, 1000);
+  lb.rotation.x = -Math.PI / 2; lb.position.set(0, 0.012, -0.12); lb.material.depthTest = false; lb.renderOrder = 41; g.add(lb);
+  PLACE.g = g;
+}
+const _pq = new THREE.Matrix4();
+function placeHit(c) { if (window.__PLACE_RAY) { const w = window.__PLACE_RAY, o = new THREE.Vector3(...w[0]), d = new THREE.Vector3(...w[1]).normalize(); if (d.y > -0.05) return null; return o.addScaledVector(d, (0 - o.y) / d.y); }
+  if (!c) return null; _pq.identity().extractRotation(c.matrixWorld); const o = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld), d = new THREE.Vector3(0, 0, -1).applyMatrix4(_pq); if (d.y > -0.05) return null; const k = (0 - o.y) / d.y; if (k <= 0 || k > 8) return null; return o.addScaledVector(d, k); }
+function placeFace(p) { const h = camera.getWorldPosition(new THREE.Vector3()); PLACE.g.position.copy(p); PLACE.g.rotation.set(0, Math.atan2(h.x - p.x, h.z - p.z), 0); }
+function updatePlace(dt) {
+  if (PLACE.undo) { const was = Math.ceil(PLACE.undo.t); PLACE.undo.t -= dt; if (PLACE.undo.t <= 0) PLACE.undo = null; if (!PLACE.undo || Math.ceil(PLACE.undo.t) !== was) alignBtn.userData.redraw(); }
+  if (!PLACE.on) { PLACE.g.visible = false; return; }
+  const c = ctrls.find(x => x.userData.lastRay) || ctrls[0]; const p = placeHit(c); PLACE.g.visible = !!p; PLACE.p = p; if (p) placeFace(p);
+}
+function placeAt(p) {
+  placeFace(p); PLACE.undo = { p: rig.position.clone(), r: rig.rotation.y, t: 10 };
+  const yaw = PLACE.g.rotation.y; rig.rotation.set(0, yaw, 0); rig.position.set(p.x - Math.sin(yaw) * PLACE.FZ, 0, p.z - Math.cos(yaw) * PLACE.FZ);
+  PLACE.on = false; PLACE.g.visible = false; alignBtn.userData.redraw();
+}
+const alignBtn = vrButton(() => PLACE.on ? (L === 'es' ? 'Cancelar' : 'Cancel') : PLACE.undo ? (L === 'es' ? 'Deshacer ' : 'Undo ') + Math.ceil(PLACE.undo.t) + ' s' : (L === 'es' ? 'Alinear' : 'Align'), 0, -0.43, 0.3, BH, () => {
+  if (PLACE.on) PLACE.on = false; else if (PLACE.undo) { rig.position.copy(PLACE.undo.p); rig.rotation.set(0, PLACE.undo.r, 0); PLACE.undo = null; } else PLACE.on = true;
+  alignBtn.userData.redraw(); }, () => PLACE.on || !!PLACE.undo);
 const tablePlane = canvasPlane(0.5,0.46,(ctx,W,H)=>{
   rrect(ctx,0,0,W,H,40); ctx.fillStyle="rgba(14,19,22,.94)"; ctx.fill();
   const hidden = S.mode==="exam" && !EX.answered, keys = Object.keys(DIMS[S.type]);
@@ -1281,7 +1315,9 @@ function updateVRPanel(){
 
 /* buttons on select; the part can be grabbed with trigger or pinch on it, or with squeeze anywhere */
 function onSelectStart(c){
+  ctrls.forEach(x => x.userData.lastRay = x === c);
   const hit = rayHit(c);
+  if (PLACE.on && !hit) { const p = placeHit(c); if (p) placeAt(p); return; }
   c.userData.btnDown = !!hit;
   if(!hit && rayHitsPart(c)) startGrab(c);
 }
@@ -1356,6 +1392,7 @@ function updateClip(){
 /* =====================================================================
    LOOP
    ===================================================================== */
+const _dtc = new THREE.Clock();
 renderer.setAnimationLoop(()=>{
   if(renderer.xr.isPresenting){
     for(const c of ctrls){
@@ -1363,7 +1400,7 @@ renderer.setAnimationLoop(()=>{
       for(const b of vrButtons){ const hv = b===h; if(b.userData.hover!==hv){ b.userData.hover=hv; b.userData.redraw(); } }
       if(c.userData.grabbing && !TWO.on) updateGrab(c);
     }
-    updateTwo();
+    updateTwo(); updatePlace(_dtc.getDelta());
   } else controls.update();
   updateClip();
   renderer.render(scene, camera);
@@ -1371,7 +1408,7 @@ renderer.setAnimationLoop(()=>{
 addEventListener("resize", ()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
 
 /* test hooks */
-window.__T = { sweep, ctrls, startGrab, endGrab, updateGrab, updateTwo, TWO, rayHitsPart, vrTable, gauge3D, CLIP, MATT, KEEP, TYPES, get built(){return built;}, camera, controls, turntable, S, CRIT, DIMS, verdictFor, baseParams, setType, setDim, setClass, setMode, answer, newQuestion, EX, rebuild, renderer, scene, model, vrButtons, updateVRPanel, setLang:(l)=>{L=l;paintStatic();}, TXT };
+window.__T = { PLACE, placeAt, placeHit, updatePlace, rig, alignBtn, sweep, ctrls, startGrab, endGrab, updateGrab, updateTwo, TWO, rayHitsPart, vrTable, gauge3D, CLIP, MATT, KEEP, TYPES, get built(){return built;}, camera, controls, turntable, S, CRIT, DIMS, verdictFor, baseParams, setType, setDim, setClass, setMode, answer, newQuestion, EX, rebuild, renderer, scene, model, vrButtons, updateVRPanel, setLang:(l)=>{L=l;paintStatic();}, TXT };
 
 paintStatic();
 setType("chip");

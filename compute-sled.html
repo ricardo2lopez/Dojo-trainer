@@ -622,10 +622,10 @@ const CCP_SCREWS = [[-0.025, -0.035], [0.025, 0.032], [-0.025, 0.032], [0.025, -
 const CP_Y = MBT + 0.0005;
 {
   BANK.forEach(bx => { for (let i = 0; i <= 8; i++) { const f = box(0.0011, 0.034, 0.124, M.fin); f.position.set(bx + (i - 4) * PITCH, 0.017 + 0.009, 0); dcp.add(f); } });
-  const top = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.01, 0.02), topMat('dcpTop', M.cpBar, { metalness: 0.4, roughness: 0.4 })); top.position.set(0, 0.04, -0.074); dcp.add(top);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.01, 0.02), topMat('dcpTop', M.cpBar, { metalness: 0.4, roughness: 0.4 })); top.position.set(0, 0.04, -0.077); dcp.add(top);
   const bot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.01, 0.018), topMat('dcpBot', M.cpBar, { metalness: 0.4, roughness: 0.4 })); bot.position.set(0, 0.04, 0.078); dcp.add(bot);
   [[-0.088, -0.074], [0.088, -0.074], [-0.088, 0.078], [0.088, 0.078]].forEach(([x, z]) => { const p = box(0.02, 0.008, 0.03, M.cpBar); p.position.set(x, 0.04, z); dcp.add(p); });
-  { const cu = new THREE.MeshStandardMaterial({ color: '#b87333', roughness: 0.35, metalness: 0.7 }); [-1, 1].forEach(sd => { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.17, 12), cu); t.rotation.x = Math.PI / 2; t.position.set(sd * 0.062, 0.0465, 0.002); dcp.add(t); }); }
+  { const cu = new THREE.MeshStandardMaterial({ color: '#b87333', roughness: 0.35, metalness: 0.7 }); [-1, 1].forEach(sd => { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.17, 12), cu); t.rotation.x = Math.PI / 2; t.position.set(sd * 0.0915, 0.0465, 0.002); dcp.add(t); }); }
   const tl = mkLabel(0.07, 0.012, 240, 'H G F E D C B A', { bg: 'rgba(0,0,0,0)', col: '#3a342c' }); tl.rotation.x = -Math.PI / 2; tl.position.set(-0.058, 0.0452, -0.07); dcp.add(tl);
   const tr = mkLabel(0.07, 0.012, 240, 'I J K L M N O P', { bg: 'rgba(0,0,0,0)', col: '#3a342c' }); tr.rotation.x = -Math.PI / 2; tr.position.set(0.058, 0.0452, -0.07); dcp.add(tr);
 }
@@ -746,7 +746,7 @@ const cord = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array(12).f
 const SCREWS = [];
 const SC_UP = 0.006;
 function addScrew(k, n, host, L, bit, tq, opt = {}) {
-  const g = new THREE.Group(); g.position.copy(L); host.add(g);
+  const g = new THREE.Group(); g.userData.screw = true; g.position.copy(L); host.add(g);
   const thumb = opt.thumb;
   const head = thumb ? new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.006, 14), M.thumb) : new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.003, 12), M.steel);
   head.position.y = thumb ? 0.003 : 0.0015; g.add(head);
@@ -1626,7 +1626,9 @@ function updateDrivers(dt) {
     let pos, dir;
     if (inp.kind === 'mouse') { const c = camFrame(); pos = c.p.clone().addScaledVector(c.f, 0.3).addScaledVector(c.up, -0.15).addScaledVector(c.r, 0.08); dir = c.f.clone(); }
     else { pos = PP(inp).clone(); dir = new THREE.Vector3(0, 0, -1).applyQuaternion(inp.anchorQ).normalize(); }
-    let up = new THREE.Vector3(0, 1, 0).addScaledVector(dir, -dir.y); if (up.lengthSq() < 0.01) up = camFrame().up.clone().addScaledVector(dir, -dir.dot(camFrame().up)); up.normalize();
+    let up;
+    if (inp.kind !== 'mouse') { up = dir.clone().setY(0); if (up.lengthSq() < 0.01) up = camFrame().f.clone().setY(0); up.normalize(); dir = new THREE.Vector3(0, -1, 0); }
+    else { up = new THREE.Vector3(0, 1, 0).addScaledVector(dir, -dir.y); if (up.lengthSq() < 0.01) up = camFrame().up.clone().addScaledVector(dir, -dir.dot(camFrame().up)); up.normalize(); }
     const xA = new THREE.Vector3().crossVectors(up, dir.clone().negate()).normalize();
     let q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, up, dir.clone().negate()));
     if (inp.kind !== 'mouse') { const tip0 = pos.clone().add(DRV_TIPL.clone().applyQuaternion(q)); let sn = null, sd = 0.03;
@@ -4169,6 +4171,33 @@ function tick(dt) {
   if (recenterIn > 0 && --recenterIn === 0) recenter();
 }
 function loop() { const dt = Math.min(clock.getDelta(), 0.1); if (!TEST) tick(dt); renderer.render(scene, camera); }
+// ---------- frame rate: the fixed small meshes of every part are merged by material, so the Quest draws a few meshes
+// per part instead of hundreds (a low frame rate made the view shake). Moving pieces (anything with a name or userData,
+// hidden pieces, instanced, multi-material and see-through meshes) keep their own mesh. The originals stay, hidden.
+function freezeDeco(root, skip) {
+  if (skip && skip(root)) return 0;
+  const bound = o => !!(o.name || Object.keys(o.userData).length || !o.visible || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || o.isLine || o.isPoints);
+  const ok = o => o.isMesh && !bound(o) && !Array.isArray(o.material) && o.material && !o.material.transparent && o.geometry && o.geometry.attributes.position && !o.geometry.morphAttributes.position;
+  const groups = new Map(), subs = [];
+  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert();
+  const walk = o => o.children.forEach(c => {
+    if (bound(c)) { subs.push(c); return; }
+    if (ok(c)) { const g = c.geometry, key = c.material.uuid + '|' + Object.keys(g.attributes).sort().join(',') + (g.index ? 'i' : 'n') + (c.castShadow ? 's' : '') + (c.receiveShadow ? 'r' : ''); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(c); }
+    walk(c);
+  });
+  walk(root);
+  let saved = 0;
+  groups.forEach(list => {
+    if (list.length < 2) return;
+    const geos = list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; });
+    let mg = null; try { mg = mergeGeometries(geos, false); } catch (e) { mg = null; } geos.forEach(g => g.dispose()); if (!mg) return;
+    const m = new THREE.Mesh(mg, list[0].material); m.name = '__frozen'; m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; m.raycast = () => { }; m.renderOrder = list[0].renderOrder;
+    root.add(m); list.forEach(o => { o.visible = false; o.userData.frozen = true; }); saved += list.length - 1;
+  });
+  subs.forEach(c => { if (c.name !== '__frozen') saved += freezeDeco(c, skip); });
+  return saved;
+}
+{ const sk = o => !!(o.userData.cableEnd || o.userData.qd || o.userData.lplug || o.userData.panel || o.userData.screw); window.__FROZEN = freezeDeco(station, sk) + Object.values(PARTS).reduce((n, g) => n + freezeDeco(g, sk), 0); }
 renderer.setAnimationLoop(loop);
 setupXRInputs();
 // translucent hand meshes plus joint dots, so the trainee sees the fingers in VR and in passthrough
@@ -4275,7 +4304,11 @@ SHADOW_ROOTS.forEach(r => r.traverse(m => { if (m.isMesh && !m.userData.panel &&
 station.traverse(m => { if (m.isMesh && m.userData.baked) m.receiveShadow = true; });
 let shadowN = 0;
 const _tick0 = tick;
-function updateShadow() { const c = W(sledRoot); dirL.target.position.copy(c); dirL.position.copy(c).add(new THREE.Vector3(-0.6, 1.6, 0.8)); dirL.target.updateMatrixWorld(); if (++shadowN % 4 === 0) renderer.shadowMap.needsUpdate = true; }
+// in the headset there are no shadows: redrawing the shadow map every few frames made the view shake on the Quest (like the rack, no shadows there)
+const remat = () => scene.traverse(m => { if (m.material) (Array.isArray(m.material) ? m.material : [m.material]).forEach(x => x.needsUpdate = true); });
+renderer.xr.addEventListener('sessionstart', () => { renderer.shadowMap.enabled = false; remat(); });
+renderer.xr.addEventListener('sessionend', () => { renderer.shadowMap.enabled = true; renderer.shadowMap.needsUpdate = true; remat(); });
+function updateShadow() { if (renderer.xr.isPresenting) return; const c = W(sledRoot); dirL.target.position.copy(c); dirL.position.copy(c).add(new THREE.Vector3(-0.6, 1.6, 0.8)); dirL.target.updateMatrixWorld(); if (++shadowN % 4 === 0) renderer.shadowMap.needsUpdate = true; }
 renderer.setAnimationLoop(() => { const dt = Math.min(clock.getDelta(), 0.1); if (!TEST) tick(dt); updateShadow(); renderer.render(scene, camera); });
 
 </script>
