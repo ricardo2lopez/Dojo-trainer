@@ -333,7 +333,60 @@ Object.assign(M, {
 // photo textures (from the manual pictures) on the top face of the boards
 const TEXL = new THREE.TextureLoader(), TEXC = {};
 function ptex(k) { if (!TEX[k]) return null; if (TEXC[k]) return TEXC[k]; const t = TEXL.load(TEX[k]); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAX_ANISO; return (TEXC[k] = t); }
-function topMat(k, side, opt = {}) { const top = new THREE.MeshStandardMaterial(Object.assign({ map: ptex(k), roughness: 0.55, metalness: 0.05 }, opt)); return [side, side, top, side, side, side]; }
+
+// ---------- 3D boards: solder mask drawn in code (traces, pads, silkscreen), components as real geometry ----------
+function maskMat(w, h, base, seed) {
+  const c = mkCanvas(w, h), x = c.getContext('2d'); let sd = seed; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  x.fillStyle = base; x.fillRect(0, 0, w, h);
+  x.strokeStyle = 'rgba(255,255,255,0.10)'; x.lineWidth = 1.2; for (let i = 0; i < 260; i++) { let px = r() * w, py = r() * h; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 4; k++) { if (r() < 0.5) px += (r() - 0.5) * 160; else py += (r() - 0.5) * 160; x.lineTo(px, py); } x.stroke(); }
+  x.fillStyle = 'rgba(214,190,120,0.75)'; for (let i = 0; i < 900; i++) x.fillRect(r() * w, r() * h, 3, 2);
+  x.strokeStyle = 'rgba(240,240,240,0.55)'; x.lineWidth = 1.5; for (let i = 0; i < 70; i++) { const px = r() * w, py = r() * h; x.strokeRect(px, py, 10 + r() * 26, 8 + r() * 18); }
+  x.fillStyle = 'rgba(240,240,240,0.6)'; x.font = '14px monospace'; for (let i = 0; i < 40; i++) x.fillText(['C', 'R', 'U', 'L', 'Q', 'J'][Math.floor(r() * 6)] + Math.floor(r() * 900), r() * w, r() * h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAX_ANISO; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.45, metalness: 0.05 });
+}
+const C3 = { choke: new THREE.MeshStandardMaterial({ color: '#8f959c', roughness: 0.35, metalness: 0.6 }), ic: new THREE.MeshStandardMaterial({ color: '#17191c', roughness: 0.45 }), cap: new THREE.MeshStandardMaterial({ color: '#c9ced3', roughness: 0.3, metalness: 0.8 }),
+  capTop: new THREE.MeshStandardMaterial({ color: '#5b3a8c', roughness: 0.5 }), conn: new THREE.MeshStandardMaterial({ color: '#141518', roughness: 0.6 }), connW: new THREE.MeshStandardMaterial({ color: '#eceae2', roughness: 0.6 }), pin: new THREE.MeshStandardMaterial({ color: '#d4af37', roughness: 0.3, metalness: 0.9 }),
+  smd: new THREE.MeshStandardMaterial({ color: '#2a2622', roughness: 0.5 }), smdC: new THREE.MeshStandardMaterial({ color: '#b48a52', roughness: 0.5 }), hole: new THREE.MeshStandardMaterial({ color: '#cfd3d6', roughness: 0.3, metalness: 0.9 }), dram: new THREE.MeshStandardMaterial({ color: '#1a1b1e', roughness: 0.4 }), dpcb: new THREE.MeshStandardMaterial({ color: '#1f6a35', roughness: 0.55 }) };
+function mb3D(st) {
+  const y0 = MBT, put = (m, x, y, z) => { m.position.set(x, y0 + y, z); st.add(m); return m; };
+  // VRM: chokes with their power stages, above and below the socket (like the photo)
+  [-1, 1].forEach(sd => { for (let i = 0; i < 11; i++) { const x = -0.039 + i * 0.0078;
+    put(box(0.0062, 0.0048, 0.0062, C3.choke), x, 0.0024, sd * 0.0785);
+    const top = box(0.0046, 0.0002, 0.0046, C3.ic); put(top, x, 0.0049, sd * 0.0785);
+    put(box(0.0045, 0.001, 0.0035, C3.ic), x, 0.0005, sd * 0.0718 + sd * -0.0005); } });
+  [-1, 1].forEach(sd => { for (let i = 0; i < 9; i++) { const x = -0.031 + i * 0.0078; put(box(0.0062, 0.0048, 0.0062, C3.choke), x, 0.0024, sd * 0.0712 + sd * 0.0); } });
+  [-1, 1].forEach(sd => { const hs = box(0.088, 0.0012, 0.0075, C3.choke); put(hs, 0, 0.0055, sd * 0.0785); for (let k = 0; k < 14; k++) put(box(0.0012, 0.0035, 0.0075, C3.choke), -0.042 + k * 0.0065, 0.0075, sd * 0.0785); });
+  for (let i = 0; i < 6; i++) { put(box(0.011, 0.0055, 0.0045, C3.conn), -0.075 + i * 0.03, 0.00275, -0.0835); for (let k = 0; k < 5; k++) put(box(0.0006, 0.001, 0.0025, C3.pin), -0.079 + i * 0.03 + k * 0.002, 0.006, -0.0835); }
+  [-1, 1].forEach(sd => { for (let i = 0; i < 7; i++) put(box(0.006, 0.0011, 0.006, C3.ic), sd * 0.094, 0.00055, -0.06 + i * 0.02); });
+  // bulk capacitors (polymer cans) along the socket sides
+  [-1, 1].forEach(sd => { for (let i = 0; i < 6; i++) { const z = -0.03 + i * 0.012; const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0021, 0.0021, 0.0045, 12), C3.cap); put(c, sd * 0.0395, 0.00225, z); const t = new THREE.Mesh(new THREE.CylinderGeometry(0.0021, 0.0021, 0.0003, 12), C3.capTop); put(t, sd * 0.0395, 0.0046, z); } });
+  // small SMD parts (resistors and capacitors) scattered in the free areas
+  let sd2 = 5; const r = () => (sd2 = (sd2 * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 160; i++) { const side = r() < 0.5 ? -1 : 1, x = side * (0.086 + r() * 0.016), z = (r() - 0.5) * 0.15; put(box(0.0016, 0.0006, 0.0009, r() < 0.5 ? C3.smd : C3.smdC), x, 0.0003, z); }
+  for (let i = 0; i < 40; i++) { const x = (r() - 0.5) * 0.07, z = (r() < 0.5 ? -1 : 1) * (0.064 + r() * 0.004); put(box(0.0016, 0.0006, 0.0009, C3.smdC), x, 0.0003, z); }
+  // ICs: BMC area, clock and power controllers
+  [[0.095, 0.0, 0.011], [-0.095, 0.03, 0.008], [-0.095, -0.035, 0.007], [0.095, -0.045, 0.006], [0.095, 0.045, 0.006]].forEach(([x, z, s]) => put(box(s, 0.0012, s, C3.ic), x, 0.0006, z));
+  // connectors at the corners: MCIO (black, gold pins), power headers (white)
+  [[-0.096, -0.079, 0], [0.096, -0.079, 0], [-0.096, 0.079, 1], [0.096, 0.079, 1]].forEach(([x, z, w]) => { const b = put(box(0.018, 0.0065, 0.008, w ? C3.connW : C3.conn), x, 0.00325, z);
+    for (let k = 0; k < 8; k++) put(box(0.0007, 0.0012, 0.0045, C3.pin), x - 0.0075 + k * 0.00215, 0.0068, z); });
+  // mounting holes (tin rings)
+  [[-0.105, -0.081], [0.105, -0.081], [-0.105, 0.081], [0.105, 0.081], [0, -0.081], [0, 0.081]].forEach(([x, z]) => put(new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.0003, 16), C3.hole), x, 0.00015, z));
+}
+function dimm3D(g, L, H, T) {
+  // DRAM packages on both faces, the register in the middle, the SPD hub, the label
+  [-1, 1].forEach(f => { for (let i = 0; i < 10; i++) { if (i === 5) continue; const z = -L / 2 + 0.008 + i * ((L - 0.016) / 9); const c = box(0.0009, 0.0095, 0.0105, C3.dram); c.position.set(f * (T * 0.2 + 0.00045), H * 0.55, z); g.add(c); } });
+  const rcd = box(0.0009, 0.007, 0.009, C3.dram); rcd.position.set(T * 0.2 + 0.00045, H * 0.5, 0.004); g.add(rcd);
+  const spd = box(0.0007, 0.003, 0.004, C3.dram); spd.position.set(T * 0.2 + 0.00035, H * 0.82, -0.02); g.add(spd);
+}
+
+const TOPK = { mb: ['mask', '#1668a0', 7], bbL: ['mask', '#1f5fa8', 3], bbR: ['mask', '#1f5fa8', 4], pdbL: ['mask', '#1d5c9c', 5], pdbR: ['mask', '#1d5c9c', 6], paddle: ['mask', '#2f7a3a', 8], nic: ['mask', '#2f7a3a', 9], amc: ['metal', '#c8ccd0', 1], ccpT: ['metal', '#b87333', 2], dcpTop: ['metal', '#c3c8cd', 3], dcpBot: ['metal', '#c3c8cd', 4], eamcp: ['metal', '#c0763a', 5] };
+const TOPC = {};
+function metalMat(base, seed) { const c = mkCanvas(512, 512), x = c.getContext('2d'); let sd = seed; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647; x.fillStyle = base; x.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 1400; i++) { const v = r() * 40 - 20; x.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v) / 260})`; x.fillRect(0, r() * 512, 512, 1); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
+function topMat(k, side, opt = {}) { const d = TOPK[k] || ['metal', '#aab0b6', 1];
+  if (!TOPC[k]) TOPC[k] = d[0] === 'mask' ? maskMat(768, 512, d[1], d[2]) : new THREE.MeshStandardMaterial({ map: metalMat(d[1], d[2]), roughness: 0.35, metalness: 0.6 });
+  const top = TOPC[k].clone(); Object.assign(top, opt); if (d[0] === 'mask') { top.metalness = 0.05; top.roughness = 0.45; } return [side, side, top, side, side, side]; }
 // brushed sheet metal for the chassis
 { const c = mkCanvas(256, 256), x = c.getContext('2d'); x.fillStyle = '#c3c9cf'; x.fillRect(0, 0, 256, 256); let sd = 11; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 900; i++) { const v = 170 + r() * 50; x.fillStyle = `rgba(${v},${v + 4},${v + 8},0.35)`; x.fillRect(0, r() * 256, 256, 1); }
@@ -443,7 +496,7 @@ function makeManifold(id, col, nips) {
   const bar = box(0.46, 0.02, 0.013, M.chassis); bar.position.y = 0.01; g.add(bar);
   const st = box(0.46, 0.0025, 0.003, col === 'red' ? M.red : M.blue); st.position.set(0, 0.021, 0.0055); g.add(st);
   [-0.13, -0.1, 0.12, 0.15].forEach(x => { const tp = box(0.018, 0.0215, 0.0145, M.hose); tp.position.set(x, 0.0105, 0); g.add(tp); });
-  [-0.227, 0.227].forEach(x => { const e = box(0.012, 0.006, 0.014, M.chassisD); e.position.set(x, 0.003, 0); g.add(e); });
+  [-1, 1].forEach(sd => { const e = box(0.02, 0.003, 0.018, M.chassisD); e.position.set(sd * 0.236, 0.0015, 0); g.add(e); const w = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.0008, 16), M.steel); w.position.set(sd * 0.238, 0.0034, 0); g.add(w); });
   // extra capped outlets (for the rear modules, module 2)
   nips.forEach(([k, x, rear]) => {
     const n = new THREE.Group(); g.add(n);
@@ -476,6 +529,7 @@ part('amc', amc, { big: true, grabR: 0.012 });
 amc.userData.target = { parent: sledRoot, pos: V3(0.15, 0.014, 0.19), yaw: 0 };
 amc.userData.park = { pos: V3(-0.42, BY, -0.66), yaw: 0 }; // the place outside the chassis
 
+
 // ---------- motherboard ----------
 const MB = { W: 0.23, D: 0.17, T: 0.0024, X: 0.012, Z: 0.158, Y: 0.012, SLIDE: 0.015 };
 const MBT = MB.T; // top surface in the board frame
@@ -488,7 +542,7 @@ const railFrame = new THREE.Group(), forceFrame = new THREE.Group();
 const capFrame = new THREE.Group(); // the clear external cap
 const J = {};
 {
-  const pcb = new THREE.Mesh(new THREE.BoxGeometry(MB.W, MB.T, MB.D), topMat('mb', M.pcbD)); pcb.position.y = MB.T / 2; mb.add(pcb); pcb.receiveShadow = true;
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(MB.W, MB.T, MB.D), [M.pcbD, M.pcbD, maskMat(1024, 760, '#1668a0', 7), M.pcbD, M.pcbD, M.pcbD]); pcb.position.y = MB.T / 2; mb.add(pcb); pcb.receiveShadow = true;
   const st = new THREE.Group(); mb.add(st);
   // blue handles (touchpoints) on both sides
   [-1, 1].forEach(s => { const h = box(0.008, 0.018, 0.13, M.handle); h.position.set(s * 0.111, MBT + 0.009, -0.005); st.add(h);
@@ -532,6 +586,7 @@ const J = {};
   // guide pins for the DIMM cold plate
   [[0.0, -0.062], [-0.03, 0.074]].forEach(([x, z]) => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.03, 10), M.steel); p.position.set(x, MBT + 0.015, z); st.add(p); });
   // thumbscrew receivers (the thumbscrews are part of the board)
+  mb3D(st);
   bakeGroup(st);
 }
 part('mb', mb, { big: true, twoHands: true });
@@ -570,6 +625,7 @@ const CP_Y = MBT + 0.0005;
   const top = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.01, 0.02), topMat('dcpTop', M.cpBar, { metalness: 0.4, roughness: 0.4 })); top.position.set(0, 0.04, -0.074); dcp.add(top);
   const bot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.01, 0.018), topMat('dcpBot', M.cpBar, { metalness: 0.4, roughness: 0.4 })); bot.position.set(0, 0.04, 0.078); dcp.add(bot);
   [[-0.088, -0.074], [0.088, -0.074], [-0.088, 0.078], [0.088, 0.078]].forEach(([x, z]) => { const p = box(0.02, 0.008, 0.03, M.cpBar); p.position.set(x, 0.04, z); dcp.add(p); });
+  { const cu = new THREE.MeshStandardMaterial({ color: '#b87333', roughness: 0.35, metalness: 0.7 }); [-1, 1].forEach(sd => { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.17, 12), cu); t.rotation.x = Math.PI / 2; t.position.set(sd * 0.062, 0.0465, 0.002); dcp.add(t); }); }
   const tl = mkLabel(0.07, 0.012, 240, 'H G F E D C B A', { bg: 'rgba(0,0,0,0)', col: '#3a342c' }); tl.rotation.x = -Math.PI / 2; tl.position.set(-0.058, 0.0452, -0.07); dcp.add(tl);
   const tr = mkLabel(0.07, 0.012, 240, 'I J K L M N O P', { bg: 'rgba(0,0,0,0)', col: '#3a342c' }); tr.rotation.x = -Math.PI / 2; tr.position.set(0.058, 0.0452, -0.07); dcp.add(tr);
 }
@@ -581,6 +637,11 @@ setHome(dcp, V3(0.68, BY + 0.012, -0.62), 0);
   const b = box(0.066, 0.004, 0.09, M.cpBar); b.position.y = 0.0135; ccp.add(b);
   const blk = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.06), topMat('ccpT', M.cpBar, { metalness: 0.35, roughness: 0.4 })); blk.position.set(0, 0.0215, 0); ccp.add(blk);
   [[-0.012, -0.03], [0.012, -0.03]].forEach(([x, z]) => { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.012, 12), M.copper); s.position.set(x, 0.033, z); ccp.add(s); });
+  { const cu = new THREE.MeshStandardMaterial({ color: '#b87333', roughness: 0.35, metalness: 0.7 }), al = new THREE.MeshStandardMaterial({ color: '#c3c8cd', roughness: 0.4, metalness: 0.6 });
+    const ib = box(0.034, 0.006, 0.014, cu); ib.position.set(0, 0.0305, -0.028); ccp.add(ib);
+    const lid = box(0.04, 0.003, 0.03, al); lid.position.set(0, 0.029, 0.006); ccp.add(lid);
+    [-0.014, -0.005, 0.004, 0.013].forEach(x => { const rb = box(0.003, 0.0016, 0.026, al); rb.position.set(x, 0.0313, 0.006); ccp.add(rb); });
+    const lb = box(0.014, 0.0003, 0.008, new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.6 })); lb.position.set(0.01, 0.0307, 0.018); ccp.add(lb); }
 }
 part('ccp', ccp, { big: true, grabR: 0.01 });
 ccp.userData.target = { parent: mb, pos: V3(0, CP_Y, SOCK.z), yaw: 0 };
@@ -617,18 +678,18 @@ const qdDR = makeQD('qdDR', dcp, V3(0.088, 0.046, -0.082), 'rD', 'red', V3(0.07,
 const lpD = makePlug('lpD', dcp, V3(-0.075, 0.046, -0.082), 'MB_J44', V3(-0.05, 0.046, -0.1));
 const qdCB = makeQD('qdCB', ccp, V3(-0.012, 0.039, -0.03), 'bC', 'blue', V3(-0.03, 0.06, -0.1));
 const qdCR = makeQD('qdCR', ccp, V3(0.012, 0.039, -0.03), 'rC', 'red', V3(0.03, 0.06, -0.1));
-const lpC = makePlug('lpC', ccp, V3(-0.02, 0.03, -0.035), 'MB_J46', V3(-0.05, 0.05, -0.1));
+const lpC = makePlug('lpC', ccp, V3(-0.02, 0.03, -0.035), 'MB_J46', V3(-0.05, 0.05, -0.1)); HOSES[HOSES.length - 1].via = [V3(-0.02, 0.05, -0.092), V3(-0.09, 0.05, -0.092)];
 
 // ---------- DIMMs (16, in an ESD tray) and the DIMM insertion tool ----------
 const DIMMS = [];
-const DIMMMAT = (() => { const a = new THREE.MeshStandardMaterial({ map: ptex('dimmA'), roughness: 0.55 }), b = new THREE.MeshStandardMaterial({ map: ptex('dimmB'), roughness: 0.55 }); return [b, a, M.dimm, M.gold, M.dimm, M.dimm]; })();
+const DIMMMAT = [C3.dpcb, C3.dpcb, M.dimm, M.gold, C3.dpcb, C3.dpcb];
 const DIMM = { L: 0.133, H: 0.031, T: 0.0038, KEY: 0.012 };
 { const t = box(0.32, 0.012, 0.16, M.tray); t.position.set(-0.64, BY + 0.006, -0.02 - 0.06); station.add(t); M1S.push(t);
   const lb = mkLabel(0.12, 0.018, 360, 'DIMM x16', { bg: '#10283a', col: '#ffd27a' }); lb.rotation.x = -Math.PI / 2; lb.position.set(-0.64, BY + 0.0125, -0.005); station.add(lb); M1S.push(lb); }
 for (let i = 0; i < 16; i++) {
   const g = new THREE.Group();
   const pcb = new THREE.Mesh(new THREE.BoxGeometry(DIMM.T * 0.4, DIMM.H, DIMM.L), DIMMMAT); pcb.position.y = DIMM.H / 2; g.add(pcb);
-  const gold = box(DIMM.T * 0.45, 0.003, DIMM.L - 0.004, M.gold); gold.position.y = 0.0015; g.add(gold);
+  const gold = box(DIMM.T * 0.45, 0.003, DIMM.L - 0.004, M.gold); gold.position.y = 0.0015; g.add(gold); dimm3D(g, DIMM.L, DIMM.H, DIMM.T);
   const notch = box(DIMM.T * 0.5, 0.004, 0.0025, M.slot); notch.position.set(0, 0.002, DIMM.KEY); g.add(notch);
   part('dimm' + i, g, { dimm: i, grabR: 0.007, slot: null, state: 'home' });
   setHome(g, V3(-0.64 + (i - 7.5) * 0.018, BY + 0.012, -0.08), 0);
@@ -646,28 +707,30 @@ setHome(tool, V3(-0.86, BY, -0.08), 0);
 
 // ---------- drivers: T10 0.6 N.m (blue band) and T20 1.2 N.m (orange band), on a stand ----------
 const DRV_LED = new THREE.MeshBasicMaterial({ color: '#3a4048' });
-const DRV_TIPL = new THREE.Vector3(0, 0.06, -0.17);
+const DRV_TIPL = new THREE.Vector3(0, 0, -0.12); // the bit tip of the pencil driver, 12 cm in front of the grip
 const DRV_QDOWN = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
 const DRIVERS = [];
 function makeDriver(id, bit, tq, col) {
   const d = new THREE.Group(), dark = new THREE.MeshStandardMaterial({ color: '#2a2d31', roughness: 0.5 });
-  const grip = box(0.03, 0.105, 0.038, new THREE.MeshStandardMaterial({ color: '#d62828', roughness: 0.55, emissive: '#3a0000' })); grip.rotation.x = -0.18; grip.position.set(0, -0.005, 0.008); d.add(grip);
-  const bat = box(0.048, 0.024, 0.062, dark); bat.position.set(0, -0.068, 0.016); d.add(bat);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.022, 0.13, 20), dark); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.06, -0.035); d.add(barrel);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0245, 0.0245, 0.03, 20), new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 })); band.rotation.x = Math.PI / 2; band.position.set(0, 0.06, 0.045); d.add(band);
-  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.017, 0.03, 20), dark); nose.rotation.x = Math.PI / 2; nose.position.set(0, 0.06, -0.115); d.add(nose);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0035, 10, 36), DRV_LED); ring.position.set(0, 0.06, -0.101); d.add(ring);
-  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.045, 8), M.metal); b.rotation.x = Math.PI / 2; b.position.set(0, 0.06, -0.1475); d.add(b);
-  const lab = mkLabel(0.07, 0.022, 260, bit + '  ' + tq + ' N.m', { bg: col, col: '#fff' }); lab.position.set(0.0245, 0.06, 0.03); lab.rotation.y = Math.PI / 2; d.add(lab);
-  const lab2 = mkLabel(0.07, 0.022, 260, bit + '  ' + tq + ' N.m', { bg: col, col: '#fff' }); lab2.position.x = -0.0245; lab2.rotation.y = -Math.PI / 2; d.add(lab2);
+  // inline (pencil) electric screwdriver: one straight body on the bit axis, held like a pen at the grip
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.0115, 0.13, 24), dark); body.rotation.x = Math.PI / 2; body.position.set(0, 0, -0.005); d.add(body);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.06, 24), new THREE.MeshStandardMaterial({ color: '#3b3f45', roughness: 0.9 })); grip.rotation.x = Math.PI / 2; grip.position.set(0, 0, -0.035); d.add(grip);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0121, 0.0121, 0.02, 24), new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 })); band.rotation.x = Math.PI / 2; band.position.set(0, 0, 0.035); d.add(band);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), dark); cap.rotation.x = Math.PI / 2; cap.position.set(0, 0, 0.06); d.add(cap);
+  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0105, 0.02, 20), dark); nose.rotation.x = Math.PI / 2; nose.position.set(0, 0, -0.08); d.add(nose);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0018, 8, 30), DRV_LED); ring.position.set(0, 0, -0.069); d.add(ring);
+  const sw = box(0.006, 0.003, 0.016, new THREE.MeshStandardMaterial({ color: '#c9ced3', roughness: 0.4 })); sw.position.set(0, 0.0125, 0.0); d.add(sw);
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.03, 8), M.metal); b.rotation.x = Math.PI / 2; b.position.set(0, 0, -0.105); d.add(b);
+  const lab = mkLabel(0.045, 0.016, 220, bit + '  ' + tq + ' N.m', { bg: col, col: '#fff' }); lab.position.set(0.0125, 0, 0.015); lab.rotation.y = Math.PI / 2; d.add(lab);
+  const lab2 = mkLabel(0.045, 0.016, 220, bit + '  ' + tq + ' N.m', { bg: col, col: '#fff' }); lab2.position.set(-0.0125, 0, 0.015); lab2.rotation.y = -Math.PI / 2; d.add(lab2);
   part(id, d, { driver: true, bit, tq, grabR: 0.012 });
-  d.userData.lbb = new THREE.Box3(new THREE.Vector3(-0.018, -0.06, -0.016), new THREE.Vector3(0.018, 0.045, 0.034));
+  d.userData.lbb = new THREE.Box3(new THREE.Vector3(-0.015, -0.015, -0.075), new THREE.Vector3(0.015, 0.015, 0.065));
   DRIVERS.push(d); return d;
 }
 const drvT10 = makeDriver('drvT10', 'T10', '0.6', '#2f6fd0'), drvT20 = makeDriver('drvT20', 'T20', '1.2', '#d9771f');
 { const s = new THREE.Group(); const b = box(0.24, 0.02, 0.12, M.tray); b.position.y = 0.01; s.add(b); s.position.set(0.82, BY, -0.12); station.add(s);
   [-0.06, 0.06].forEach(x => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.05, 16), M.leg); c.position.set(x, 0.045, 0); s.add(c); }); }
-[[drvT10, -0.06], [drvT20, 0.06]].forEach(([d, x]) => { d.userData.home = { pos: V3(0.82 + x, BY + 0.07 + 0.17, -0.12 + 0.06), quat: DRV_QDOWN.clone(), parent: station }; goHome(d); });
+[[drvT10, -0.06], [drvT20, 0.06]].forEach(([d, x]) => { d.userData.home = { pos: V3(0.82 + x, BY + 0.07 + 0.12, -0.12), quat: DRV_QDOWN.clone(), parent: station }; goHome(d); });
 
 // ---------- ESD wrist strap on a hook at the bench front ----------
 const strap = new THREE.Group();
@@ -693,8 +756,8 @@ function addScrew(k, n, host, L, bit, tq, opt = {}) {
 }
 function setScrewH(sc) { sc.g.visible = sc.st !== 'out'; const up = sc.st === 'done' ? 0 : sc.st === '3t' ? SC_UP * 0.45 : SC_UP; sc.g.position.y = sc.L.y + up; }
 const ON = (o, y) => V3(0, y, 0);
-addScrew('ret', 1, manRet, V3(-0.227, 0.006, 0), 'T10', 0.6, { thumb: true }); addScrew('ret', 2, manRet, V3(0.227, 0.006, 0), 'T10', 0.6, { thumb: true });
-addScrew('sup', 1, manSup, V3(-0.227, 0.006, 0), 'T10', 0.6, { thumb: true }); addScrew('sup', 2, manSup, V3(0.227, 0.006, 0), 'T10', 0.6, { thumb: true });
+addScrew('ret', 1, manRet, V3(-0.238, 0.0038, 0), 'T10', 0.6, { thumb: true }); addScrew('ret', 2, manRet, V3(0.238, 0.0038, 0), 'T10', 0.6, { thumb: true });
+addScrew('sup', 1, manSup, V3(-0.238, 0.0038, 0), 'T10', 0.6, { thumb: true }); addScrew('sup', 2, manSup, V3(0.238, 0.0038, 0), 'T10', 0.6, { thumb: true });
 addScrew('amc', 1, amc, V3(-0.004, 0.003, -0.036), 'T10', 0.6, { thumb: true, st: 'done' }); addScrew('amc', 2, amc, V3(-0.004, 0.003, 0.038), 'T10', 0.6, { thumb: true, st: 'done' });
 addScrew('mb', 1, mb, V3(-0.108, MBT, 0.072), 'T10', 0.6, { thumb: true }); addScrew('mb', 2, mb, V3(0.108, MBT, 0.072), 'T10', 0.6, { thumb: true });
 const cpuScrew = addScrew('cpu', 1, forceFrame, V3(0.0, 0.0025, 0.101), 'T20', 1.2, { st: 'done' });
@@ -794,7 +857,10 @@ const dcscm = new THREE.Group();
   const l = mkLabel(0.04, 0.009, 180, 'DC-SCM', { bg: 'rgba(0,0,0,0)', col: '#e8eef4' }); l.rotation.x = -Math.PI / 2; l.position.set(0, 0.0045, 0); dcscm.add(l); }
 fru('dcscm', dcscm, { parent: sledRoot, pos: V3(0.15, 0.006, 0.205), yaw: 0 }, V3(0, 0, -1), 0.02, { small: true });
 const amcMod = new THREE.Group();
-{ const b = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.012, 0.05), topMat('amc', M.vrm, { metalness: 0.3, roughness: 0.4 })); b.position.y = 0.006; amcMod.add(b); }
+{ const b = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.002, 0.05), topMat('nic', M.green)); b.position.y = 0.001; amcMod.add(b);
+  const al = new THREE.MeshStandardMaterial({ color: '#c8ccd0', roughness: 0.35, metalness: 0.7 }); const base = box(0.04, 0.002, 0.032, al); base.position.set(0, 0.003, -0.006); amcMod.add(base);
+  for (let i = 0; i < 16; i++) { const f = box(0.0008, 0.008, 0.032, al); f.position.set(-0.019 + i * 0.00253, 0.008, -0.006); amcMod.add(f); }
+  [[-0.016, 0.016], [0.0, 0.017], [0.014, 0.015]].forEach(([x, z]) => { const c = box(0.006, 0.001, 0.006, C3.ic); c.position.set(x, 0.0025, z); amcMod.add(c); }); }
 const kapton = new THREE.Group(); { const k = box(0.016, 0.0008, 0.016, M.kapton); kapton.add(k); const t = box(0.006, 0.0008, 0.008, M.kapton); t.position.set(0.009, 0, 0.006); kapton.add(t); }
 kapton.position.set(-0.012, 0.0124, 0.014); amcMod.add(kapton); m2part('kapton', kapton, { small: true, grabR: 0.008, state: 'on' });
 fru('amcMod', amcMod, { parent: amc, pos: V3(0.0, 0.004, 0.0), yaw: 0 }, V3(0, 0, -1), 0.015, { small: true });
@@ -948,7 +1014,7 @@ cartAt(-1.38, -0.45, 0.62, 0.95); cartAt(1.38, -0.45, 0.62, 0.95); cartAt(0, 0, 
 const CY = 0.904; // top of the cart mats
 const drvPH1 = makeDriver('drvPH1', 'PH1', '0.6', '#7a4fd0'), drvPH2 = makeDriver('drvPH2', 'PH2', '0.6', '#2fa84f'), drvT15 = makeDriver('drvT15', 'T15', '0.6', '#b0a020');
 { const s = new THREE.Group(); const b = box(0.34, 0.02, 0.12, M.tray); b.position.y = 0.01; s.add(b); [-0.1, 0, 0.1].forEach(x => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.05, 16), M.leg); c.position.set(x, 0.045, 0); s.add(c); }); s.position.set(1.38, CY, -0.14); CARTS.add(s); }
-[[drvPH1, -0.1], [drvPH2, 0.0], [drvT15, 0.1]].forEach(([d, x]) => { d.userData.home = { pos: V3(1.38 + x, CY + 0.07 + 0.17, -0.08), quat: DRV_QDOWN.clone(), parent: station }; d.userData.m2tool = true; });
+[[drvPH1, -0.1], [drvPH2, 0.0], [drvT15, 0.1]].forEach(([d, x]) => { d.userData.home = { pos: V3(1.38 + x, CY + 0.07 + 0.12, -0.14), quat: DRV_QDOWN.clone(), parent: station }; d.userData.m2tool = true; });
 // bins: keep (blanks, shipping brackets), scrap (old IO shield), fan rack
 const BINS = {};
 [['keep', -1.38, -0.86, 'KEEP / RMA', '#46d17a'], ['scrap', -0.4, -0.5, 'OLD SHIELD', '#ff6464'], ['ocov', -1.13, -0.13, 'ORANGE COVERS', '#ff7a1a']].forEach(([k, x, z, t, c]) => {
@@ -1515,7 +1581,15 @@ function updateDrivers(dt) {
     else { pos = PP(inp).clone(); dir = new THREE.Vector3(0, 0, -1).applyQuaternion(inp.anchorQ).normalize(); }
     let up = new THREE.Vector3(0, 1, 0).addScaledVector(dir, -dir.y); if (up.lengthSq() < 0.01) up = camFrame().up.clone().addScaledVector(dir, -dir.dot(camFrame().up)); up.normalize();
     const xA = new THREE.Vector3().crossVectors(up, dir.clone().negate()).normalize();
-    setWorldPose(d, pos, new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, up, dir.clone().negate())));
+    let q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, up, dir.clone().negate()));
+    if (inp.kind !== 'mouse') { const tip0 = pos.clone().add(DRV_TIPL.clone().applyQuaternion(q)); let sn = null, sd = 0.03;
+      for (const sc of SCREWS) { if (!sc.g.visible || !screwActive(sc) || !screwNeed(sc)) continue; const dd = tip0.distanceTo(W(sc.g)); if (dd < sd) { sd = dd; sn = sc; } }
+      if (DRV.drive && DRV.drive.d === d) sn = DRV.drive.sc;
+      if (sn) { const ax = V3(0, 1, 0).applyQuaternion(sn.g.getWorldQuaternion(new THREE.Quaternion())).normalize(), dn = ax.clone().negate();
+        let u2 = dir.clone().addScaledVector(dn, -dir.dot(dn)); if (u2.lengthSq() < 1e-4) u2 = xA.clone(); u2.normalize(); const x2 = new THREE.Vector3().crossVectors(u2, ax).normalize();
+        q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x2, u2, ax));
+        const head = W(sn.g, V3(0, sn.thumb ? 0.0065 : 0.0035, 0)); pos = head.sub(DRV_TIPL.clone().applyQuaternion(q)); } }
+    setWorldPose(d, pos, q);
     if (DRV.drive || inp.kind === 'mouse') return;
     const tip = d.localToWorld(DRV_TIPL.clone()); let best = null, bd = 0.016;
     for (const sc of SCREWS) { if (!screwActive(sc) || !screwNeed(sc)) continue; const dd = tip.distanceTo(W(sc.g)); if (dd < bd) { bd = dd; best = sc; } }
@@ -1651,7 +1725,7 @@ function updateHoses() {
     // leave the outlet along its own direction and enter the coupling along its axis: the hose makes an S, like the photos
     const L = a.distanceTo(b), k = Math.min(0.06, Math.max(0.01, L * 0.4)), od = (h.outDir ? h.outDir.clone().transformDirection(h.cp.matrixWorld) : V3(0, 1, 0)), ed = V3(0, 1, 0).applyQuaternion(h.end.getWorldQuaternion(new THREE.Quaternion()));
     const m1 = a.clone().addScaledVector(od, k), m2 = b.clone().addScaledVector(ed, k * 0.9);
-    const c = new THREE.CubicBezierCurve3(a, m1, m2, b), g = new THREE.TubeGeometry(c, 20, h.r, 8, false); h.mesh.geometry.dispose(); h.mesh.geometry = station.worldToLocal ? g : g;
+    const c = (h.via && h.cp.userData.state === 'placed' && h.end.userData.state !== 'rest') ? new THREE.CatmullRomCurve3([a, m1, ...h.via.map(v => W(mb, v)), m2, b], false, 'centripetal') : new THREE.CubicBezierCurve3(a, m1, m2, b), g = new THREE.TubeGeometry(c, 20, h.r, 8, false); h.mesh.geometry.dispose(); h.mesh.geometry = station.worldToLocal ? g : g;
     h.mesh.matrixAutoUpdate = false; h.mesh.matrix.copy(station.matrixWorld).invert(); h.mesh.matrixWorldNeedsUpdate = true;
   });
 }
