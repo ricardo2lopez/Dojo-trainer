@@ -2081,7 +2081,7 @@ function canTake(o, inp) {
   if (u.slackKnob) { const pu = u.owner.userData; return pu.state === 'latched' && pu.slack === 'hanging'; }
   if (u.tieBin) return !inp.held && TIEP.some(t => !t.userData.heldBy);
   if (u.panelHandle) return true;
-  if (u.act) return !inp.held && visUp(o) && !!(!u.act.can || u.act.can());
+  if (u.act) { if (inp.held || !visUp(o)) return false; try { return !u.act.can || !!u.act.can(); } catch (e) { return false; } }
   if (u.pedal) return !inp.held && o.visible && o.parent && o.parent.visible;
   if (u.liftHandle) return S.full;
   if (u.loadKnob) return loadDragOn() && loadPost.visible;
@@ -5059,7 +5059,7 @@ async function r5Report() {
 FULLT.update = function (dt) { FULL.update.call(this, dt); ccUpdate(dt); };
 FULLT.allow = function (kind, info) { const r = FULL.allow.call(this, kind, info); if (r !== true && r !== undefined) return r; if ((kind === 'slot' || kind === 'grabSled') && !ccDone()) return X2('Cable cartridges first (rear of the rack): the servers blind-mate into them. Crane, torque, cross bars, leak tray, dust covers off.', 'Primero los cartuchos de cable (atras del rack): los servers se conectan a ellos al entrar. Grua, torque, cross bars, leak tray, tapas fuera.'); return true; };
 FULLT.checks = function () { return ccChecks().concat(FULL.checks.call(this)); };
-S.tool = 'hand'; window.__ccReady = true;
+S.tool = 'hand'; window.__ccReady = true; ccReset('done'); // the cartridges have a state from the start (the hands ask for it every frame in VR and passthrough)
 
 // ===================== PANEL RAY, POKE AND HOVER =====================
 function updatePanelPoke(inp) {
