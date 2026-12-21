@@ -1264,7 +1264,7 @@ function placeFace(p) { const h = camera.getWorldPosition(new THREE.Vector3()); 
 function updatePlace(dt) {
   if (PLACE.undo) { const was = Math.ceil(PLACE.undo.t); PLACE.undo.t -= dt; if (PLACE.undo.t <= 0) PLACE.undo = null; if (!PLACE.undo || Math.ceil(PLACE.undo.t) !== was) alignBtn.userData.redraw(); }
   if (!PLACE.on) { PLACE.g.visible = false; return; }
-  const c = ctrls.find(x => x.userData.lastRay) || ctrls[0]; const p = placeHit(c); PLACE.g.visible = !!p; PLACE.p = p; if (p) placeFace(p);
+  let p = placeHit(ctrls.find(x => x.userData.lastRay)); if (!p) for (const x of ctrls) { p = placeHit(x); if (p) break; } PLACE.g.visible = !!p; PLACE.p = p; if (p) placeFace(p);
 }
 function placeAt(p) {
   placeFace(p); PLACE.undo = { p: rig.position.clone(), r: rig.rotation.y, t: 10 };

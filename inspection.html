@@ -1564,6 +1564,7 @@ function updatePlace(dt) {
   const h = camera.getWorldPosition(new THREE.Vector3()); PLACE.g.position.copy(p); PLACE.g.rotation.set(0, Math.atan2(h.x - p.x, h.z - p.z), 0);
 }
 function placeAt(p) {
+  if (typeof recenterIn !== 'undefined') recenterIn = -1; // the place you chose wins over the automatic first centering
   PLACE.undo = { p: station.position.clone(), r: station.rotation.y, t: 10 };
   const yaw = PLACE.g.rotation.y; station.rotation.set(0, yaw, 0); station.position.set(p.x - Math.sin(yaw) * PLACE_FZ, station.position.y, p.z - Math.cos(yaw) * PLACE_FZ);
   placeCancel(); sndOk(); speak(t('placed'));
@@ -1904,13 +1905,12 @@ function header(p, title) {
   p.btn('lang', p.pxW - 330, 18, 150, 54, t('lang'));
   p.btn('homeH', p.pxW - 170, 18, 150, 54, t('home'));
   if (S.mode !== 'desktop') p.btn('exitxr', p.pxW - 490, 18, 150, 54, t('exitXR'), 'bad');
-  if (S.mode !== 'desktop') p.btn('place', p.pxW - 630, 18, 130, 54, PLACE.on ? t('placeCancel') : PLACE.undo ? t('placeUndo') + ' ' + Math.ceil(PLACE.undo.t) + ' s' : t('place'), PLACE.on || PLACE.undo ? 'hi' : '');
   p.x.fillStyle = 'rgba(127,209,255,0.25)'; p.x.fillRect(24, 92, p.pxW - 48, 2);
 }
 function footer(p) {
   const y = p.pxH - 70; let x = 24;
   if (S.mode !== 'desktop') {
-    p.btn('recenter', x, y, 230, 52, t('recenter')); x += 240;
+    p.btn('place', x, y, 230, 52, PLACE.on ? t('placeCancel') : PLACE.undo ? t('placeUndo') + ' ' + Math.ceil(PLACE.undo.t) + ' s' : t('place'), PLACE.on || PLACE.undo ? 'hi' : ''); x += 240; // like the rack: Align only (no Recenter)
     p.btn('hup', x, y, 160, 52, t('hUp')); x += 170;
     p.btn('hdn', x, y, 170, 52, t('hDn')); x += 180;
   }

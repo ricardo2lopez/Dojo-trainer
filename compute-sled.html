@@ -515,7 +515,7 @@ const manSup = makeManifold('manSup', 'blue', [['bD', NIP.bD], ['bC', NIP.bC], [
 manRet.userData.target = { parent: sledRoot, pos: V3(0, 0.004, 0.051), yaw: 0 };
 manSup.userData.target = { parent: sledRoot, pos: V3(0, 0.004, 0.065), yaw: 0 };
 // on a parts rack at the right of the bench, along z
-setHome(manRet, V3(0.42, BY, -0.4), Math.PI / 2); setHome(manSup, V3(0.5, BY, -0.4), Math.PI / 2);
+setHome(manRet, V3(0.42, BY, -0.5), Math.PI / 2); setHome(manSup, V3(0.5, BY, -0.5), Math.PI / 2); // clear of the CPU carrier
 
 // ---------- AMC cable bracket (on the left side of the motherboard area) ----------
 const amc = new THREE.Group();
@@ -728,9 +728,9 @@ function makeDriver(id, bit, tq, col) {
   DRIVERS.push(d); return d;
 }
 const drvT10 = makeDriver('drvT10', 'T10', '0.6', '#2f6fd0'), drvT20 = makeDriver('drvT20', 'T20', '1.2', '#d9771f');
-{ const s = new THREE.Group(); const b = box(0.24, 0.02, 0.12, M.tray); b.position.y = 0.01; s.add(b); s.position.set(0.82, BY, -0.12); station.add(s);
+{ const s = new THREE.Group(); const b = box(0.24, 0.02, 0.12, M.tray); b.position.y = 0.01; s.add(b); s.position.set(0.82, BY, -0.03); station.add(s); // bench front edge: the standing drivers never hide the cart behind
   [-0.06, 0.06].forEach(x => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.05, 16), M.leg); c.position.set(x, 0.045, 0); s.add(c); }); }
-[[drvT10, -0.06], [drvT20, 0.06]].forEach(([d, x]) => { d.userData.home = { pos: V3(0.82 + x, BY + 0.07 + 0.12, -0.12), quat: DRV_QDOWN.clone(), parent: station }; goHome(d); });
+[[drvT10, -0.06], [drvT20, 0.06]].forEach(([d, x]) => { d.userData.home = { pos: V3(0.82 + x, BY + 0.036, -0.06), quat: new THREE.Quaternion(), parent: station }; goHome(d); }); // lying on its tray (low: hides nothing); straight in the hand
 
 // ---------- ESD wrist strap on a hook at the bench front ----------
 const strap = new THREE.Group();
@@ -1013,8 +1013,8 @@ function cartAt(x, z, w, d) { const g = new THREE.Group(); const top = box(w, 0.
 cartAt(-1.38, -0.45, 0.62, 0.95); cartAt(1.38, -0.45, 0.62, 0.95); cartAt(0, 0, 0.01, 0.01).visible = false;
 const CY = 0.904; // top of the cart mats
 const drvPH1 = makeDriver('drvPH1', 'PH1', '0.6', '#7a4fd0'), drvPH2 = makeDriver('drvPH2', 'PH2', '0.6', '#2fa84f'), drvT15 = makeDriver('drvT15', 'T15', '0.6', '#b0a020');
-{ const s = new THREE.Group(); const b = box(0.34, 0.02, 0.12, M.tray); b.position.y = 0.01; s.add(b); [-0.1, 0, 0.1].forEach(x => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.05, 16), M.leg); c.position.set(x, 0.045, 0); s.add(c); }); s.position.set(1.38, CY, -0.14); CARTS.add(s); }
-[[drvPH1, -0.1], [drvPH2, 0.0], [drvT15, 0.1]].forEach(([d, x]) => { d.userData.home = { pos: V3(1.38 + x, CY + 0.07 + 0.12, -0.14), quat: DRV_QDOWN.clone(), parent: station }; d.userData.m2tool = true; });
+{ const s = new THREE.Group(); const b = box(0.34, 0.02, 0.12, M.tray); b.position.y = 0.01; s.add(b); s.position.set(1.38, CY, -0.07); CARTS.add(s); } // driver stand at the front edge of the cart: it does not hide the cable kit
+[[drvPH1, -0.1], [drvPH2, 0.0], [drvT15, 0.1]].forEach(([d, x]) => { d.userData.home = { pos: V3(1.38 + x, CY + 0.036, -0.07), quat: new THREE.Quaternion(), parent: station }; d.userData.m2tool = true; });
 // bins: keep (blanks, shipping brackets), scrap (old IO shield), fan rack
 const BINS = {};
 [['keep', -1.38, -0.86, 'KEEP / RMA', '#46d17a'], ['scrap', -0.4, -0.5, 'OLD SHIELD', '#ff6464'], ['ocov', -1.13, -0.13, 'ORANGE COVERS', '#ff7a1a']].forEach(([k, x, z, t, c]) => {
@@ -1812,8 +1812,12 @@ function wearStrap(h) {
 }
 
 // ---------- guide aids (guided mode): yellow box on the next part, green outline where it goes, green ring on the next screw ----------
-const hlMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.25, depthWrite: false });
-const HL = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), hlMat); m.visible = false; m.raycast = () => { }; m.renderOrder = 6; scene.add(m); return m; });
+const hlMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.25, depthWrite: false, depthTest: false }); // drawn over everything: never hidden by another part
+const HL = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), hlMat); m.visible = false; m.raycast = () => { }; m.renderOrder = 20; scene.add(m); return m; });
+// guided arrow: points down at the part to take; while you hold it, at the place where it goes
+const GARROW = new THREE.Group(); GARROW.visible = false; scene.add(GARROW);
+{ const am = new THREE.MeshBasicMaterial({ color: '#ffd27a', depthTest: false, transparent: true, opacity: 0.95 }), cone = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.04, 16), am), stem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.05, 10), am);
+  cone.rotation.x = Math.PI; cone.position.y = 0.02; stem.position.y = 0.065; [cone, stem].forEach(m => { m.renderOrder = 21; m.raycast = () => { }; GARROW.add(m); }); }
 const ghostMat = new THREE.LineBasicMaterial({ color: '#46d17a', transparent: true, opacity: 0.9, depthTest: false });
 const GHOST = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), ghostMat); GHOST.visible = false; GHOST.renderOrder = 7; scene.add(GHOST);
 const RING_G = new THREE.MeshBasicMaterial({ color: '#3dff6e', transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
@@ -1828,6 +1832,12 @@ function updateGuide(dt) {
     parent.updateMatrixWorld(true); const m = parent.matrixWorld.clone().multiply(new THREE.Matrix4().compose(pos, qYaw(yaw), new THREE.Vector3(1, 1, 1))).multiply(new THREE.Matrix4().compose(c, new THREE.Quaternion(), sz.addScalar(0.004)));
     m.decompose(GHOST.position, GHOST.quaternion, GHOST.scale); GHOST.visible = true; } else GHOST.visible = false;
   RINGS.forEach((r, i) => { const p = GUIDE.rings[i]; if (!p) { r.visible = false; return; } r.position.copy(p.p); r.material = p.y ? RING_Y : RING_G; r.scale.setScalar(p.s || 1.3); r.visible = true; });
+  // the arrow: first part still to take; once it is in the hand, the place (ghost) or the first ring
+  let at = null; const free = (GUIDE.parts || []).find(o => o && o.visible && !o.userData.heldBy);
+  if (free) { const b = new THREE.Box3().setFromObject(free); at = new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2); }
+  else if (GHOST.visible) at = GHOST.position.clone().add(new THREE.Vector3(0, GHOST.scale.y / 2, 0));
+  else if (GUIDE.rings && GUIDE.rings[0]) at = GUIDE.rings[0].p.clone();
+  GARROW.visible = !!at; if (at) { GARROW.position.copy(at).add(new THREE.Vector3(0, 0.012 + 0.012 * (1 + Math.sin(guideT * 6)), 0)); }
 }
 
 
@@ -1872,7 +1882,7 @@ function m2Homes() {
   EAMS.forEach((e, i) => H(e, i % 2 ? -1.23 : -1.53, i < 2 ? -0.62 : -0.36, CY));
   GBK.forEach((g, i) => H(g, -1.62 + i * 0.12, -0.13, CY));
   DUCTS.forEach((d, i) => H(d, 0.4 + i * 0.09, -0.22)); H(gauge, 0.42, -0.08); H(tapeRoll, 0.52, -0.08);
-  HOLD.forEach((h, i) => H(h, 0.62 + i * 0.09, -0.29)); H(covF, 0.62, -0.6, BY + 0.012); H(covR, 0.62, -0.66, BY + 0.028);
+  HOLD.forEach((h, i) => H(h, 0.62 + i * 0.09, -0.29)); H(covR, 0.66, -0.52, BY + 0.012); H(covF, 0.66, -0.8, BY + 0.012); // side by side, never one on the other
   CAB.forEach((c, n) => { const x = 1.13 + (n % 5) * 0.125, z = -0.88 + Math.floor(n / 5) * 0.1;
     c.ends.forEach((e, k) => H(e, x - 0.04 + k * 0.028, z, CY + 0.002, 0));
     if (!c.kitL) { c.kitL = mkLabel(0.05, 0.012, 200, '#' + c.n, { bg: c.leak ? '#f2e2b8' : '#10283a', col: c.leak ? '#111' : '#ffd27a' }); c.kitL.rotation.x = -Math.PI / 2; c.kitL.position.set(x, CY + 0.001, z + 0.035); CARTS.add(c.kitL); } });
@@ -2211,14 +2221,14 @@ function hscrewHeld(inp) { const p = inp.kind === 'mouse' ? mouseHoldPoint() : P
 
 // ===================== PANELS IN THE STATION =====================
 const mainP = new Panel(0.72, 0.52, 1040); mainP.mesh.position.set(-1.12, 1.5, -0.62); mainP.mesh.rotation.y = 0.62; station.add(mainP.mesh);
-const sideP = new Panel(0.58, 0.82, 860); sideP.mesh.position.set(1.15, 1.52, -0.6); sideP.mesh.rotation.y = -0.62; station.add(sideP.mesh);
+const sideP = new Panel(0.58, 0.82, 860); sideP.mesh.position.set(1.15, 1.66, -0.78); sideP.mesh.rotation.y = -0.62; station.add(sideP.mesh); // high and back: its handle does not hide the cable kit
 [mainP, sideP].forEach(P => {
   const h = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.17, 4, 10).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#7fd1ff', roughness: 0.35, metalness: 0.2, emissive: '#1d5f8a' }));
   h.position.set(0, -P.hM / 2 - 0.045, 0.006); h.userData = { panelHandle: P, grabR: 0.055 }; P.mesh.add(h); P.handle = h; handles.push(h);
   const l = mkLabel(0.11, 0.018, 260, 'MOVE / MOVER', { bg: 'rgba(20,24,28,0.9)', col: '#bfe6ff' }); l.position.set(0, -P.hM / 2 - 0.022, 0.004); P.mesh.add(l);
 });
 // torque controller: the last screw
-const tqP = new Panel(0.26, 0.11, 520); tqP.mesh.position.set(0.82, BY + 0.3, -0.36); tqP.mesh.rotation.y = -0.35; station.add(tqP.mesh); window.tqP = tqP;
+const tqP = new Panel(0.26, 0.11, 520); tqP.mesh.position.set(0.55, BY + 0.32, -0.93); tqP.mesh.rotation.y = -0.2; station.add(tqP.mesh); window.tqP = tqP; // at the back edge: it does not hide the cart
 tqP.render = p => { const es = LANG === 'es', r = S.tq; p.text(es ? 'Controlador de torque' : 'Torque controller', 16, 10, 22, '#7fd1ff', 800);
   if (!r) { p.text(es ? 'Esperando tornillo...' : 'Waiting for a screw...', 16, 52, 26, '#cfe0ee', 600); return; }
   p.text(r.id + '  ' + r.bit, 16, 46, 24, '#ffffff', 800); p.text(r.tq.toFixed(2) + ' N.m', 16, 80, 40, C_OK, 900);
@@ -2408,7 +2418,6 @@ function footer(p) {
   const y = p.pxH - 72; let x = 24;
   if (S.mode !== 'desktop') {
     if (S.undoRC) p.btn('undoRC', x, y, 170, 56, tx(X2(`Undo ${Math.ceil(S.undoRC.t)} s`, `Deshacer ${Math.ceil(S.undoRC.t)} s`)), 'hi'); else p.btn('align', x, y, 170, 56, S.aligning ? tx(X2('Cancel', 'Cancelar')) : tx(X2('Align', 'Alinear')), S.aligning ? 'hi' : '');
-    p.btn('recenter', x + 178, y, 170, 56, tx(X2('Recenter', 'Centrar')));
     p.btn('exitxr', p.pxW - 176, y, 152, 56, t('exitXR'), 'bad');
   } else p.text(t('deskHelp'), x, y - 6, 17, C_DIM, 400, p.pxW - 48);
 }
@@ -4172,11 +4181,12 @@ function tick(dt) {
 }
 function loop() { const dt = Math.min(clock.getDelta(), 0.1); if (!TEST) tick(dt); renderer.render(scene, camera); }
 // ---------- frame rate: the fixed small meshes of every part are merged by material, so the Quest draws a few meshes
-// per part instead of hundreds (a low frame rate made the view shake). Moving pieces (anything with a name or userData,
-// hidden pieces, instanced, multi-material and see-through meshes) keep their own mesh. The originals stay, hidden.
+// per part instead of hundreds (a low frame rate made the view shake). Only the plain meshes directly inside a group are merged
+// into that same group: every group (latch, board type, cover) keeps moving, turning and hiding on its own. Pieces with a name or
+// userData, hidden pieces, instanced, multi-material and see-through meshes keep their own mesh. The originals stay, hidden.
 function freezeDeco(root, skip) {
   if (skip && skip(root)) return 0;
-  const bound = o => !!(o.name || Object.keys(o.userData).length || !o.visible || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || o.isLine || o.isPoints);
+  const bound = o => !!(o.name || Object.keys(o.userData).length || !o.visible || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || o.isLine || o.isPoints || !o.isMesh || o.children.length);
   const ok = o => o.isMesh && !bound(o) && !Array.isArray(o.material) && o.material && !o.material.transparent && o.geometry && o.geometry.attributes.position && !o.geometry.morphAttributes.position;
   const groups = new Map(), subs = [];
   root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert();
@@ -4237,6 +4247,7 @@ function updateAlign() {
   ALIGN.visible = !!p; if (!p) return; const h = camera.getWorldPosition(new THREE.Vector3()); ALIGN.position.copy(p); ALIGN.rotation.set(0, Math.atan2(h.x - p.x, h.z - p.z), 0);
 }
 function placeAlign(inp) {
+  recenterIn = -1; // the place you chose wins over the automatic first centering
   const p = alignHit(inp); if (!p) return false;
   S.undoRC = { p: station.position.clone(), r: station.rotation.y, t: 10 };
   const h = camera.getWorldPosition(new THREE.Vector3()), yaw = Math.atan2(h.x - p.x, h.z - p.z);
@@ -4293,7 +4304,7 @@ function overlayLang() {
 
 // ===================== TEST HOOKS =====================
 window.__R = { MREC, MODX, mrecStart, mrecFinish, CHANNELS, ROUTED, SLACKS, routeTry, CHX, FANX, LINE, lineStart, lineCall, PSTN, PAV, SBINS, HSCREW, outScrews, M2, CAB, CABBY, CABLES, LEAKX, EAMS, BLANKS, GBK, OCOV, UQD, AQD, ALP, DUCTS, HOLD, TAPES, RAMP, covR, covF, COVH, bbL, bbR, pdbL, pdbR, ainic0, ainic1, e1s, dcscm, amcMod, kapton, nicCard, ioOld, ioNew, paddle, paddleBr, nicCar, gauge, tapeRoll, drvPH1, drvPH2, drvT15, BINS, FANRACK, STEPS2, GUIDED2, SOLO2, LEARN2, pinsPos, fruSeat, fruPins, m2Desk, FANSLOT, setMod: m => { S.mod = m; }, THREE, S, B, tick, PARTS, SCREWS, LATCHES, SLOTS, DIMMS, NIPPLES, J, FANS, NFC, ROPE_PTS, mb, MBH, TABS, railFrame, forceFrame, capFrame, capTray, carrier, tool, drvT10, drvT20, strap, manRet, manSup, amc, dcp, ccp, QDS, LPLUGS, sledRoot, station, camera, scene, renderer,
-  mkFakeHand, canTake, pinchStart, pinchEnd, mouse, deskHit, deskPick, mouseRay, inputs, xrHands, setModule, HOME, LEARN, GUIDED, SOLO, STEPS: STEPS1, mainP, sideP, globalClick, W, V3, startDrive, screwNeed, screwActive, expectedNext, restingDimm, MB, MBT, DIMM, DIMM_REST, slotX, SOCK, CARRIER_IN, insEntry, VOICE, panels, DM, deskCam, candidate, surfDist, grabR, wearStrap, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); } };
+  mkFakeHand, canTake, ALIGN, pinchStart, pinchEnd, mouse, deskHit, deskPick, mouseRay, inputs, xrHands, setModule, HOME, LEARN, GUIDED, SOLO, STEPS: STEPS1, mainP, sideP, globalClick, W, V3, startDrive, screwNeed, screwActive, expectedNext, restingDimm, MB, MBT, DIMM, DIMM_REST, slotX, SOCK, CARRIER_IN, insEntry, VOICE, panels, DM, deskCam, candidate, surfDist, grabR, wearStrap, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); } };
 
 // ===================== SOFT SHADOWS (one light over the bench, refreshed 15 times per second) =====================
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;

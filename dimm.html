@@ -1792,6 +1792,7 @@ function updatePlace(dt) {
   const h = camera.getWorldPosition(new THREE.Vector3()); PLACE.g.position.copy(p); PLACE.g.rotation.set(0, Math.atan2(h.x - p.x, h.z - p.z), 0);
 }
 function placeAt(p) {
+  if (typeof recenterIn !== 'undefined') recenterIn = -1; // the place you chose wins over the automatic first centering
   PLACE.undo = { p: station.position.clone(), r: station.rotation.y, t: 10 };
   const yaw = PLACE.g.rotation.y; station.rotation.set(0, yaw, 0); station.position.set(p.x - Math.sin(yaw) * PLACE_FZ, station.position.y, p.z - Math.cos(yaw) * PLACE_FZ);
   placeCancel(); SND.ok(); speak(t('placed'));
@@ -1823,11 +1824,12 @@ function loop() {
   renderer.render(scene, camera);
 }
 // ---------- frame rate: the fixed small meshes of every part are merged by material, so the Quest draws a few meshes
-// per part instead of hundreds (a low frame rate made the view shake). Moving pieces (anything with a name or userData,
-// hidden pieces, instanced, multi-material and see-through meshes) keep their own mesh. The originals stay, hidden.
+// per part instead of hundreds (a low frame rate made the view shake). Only the plain meshes directly inside a group are merged
+// into that same group: every group (latch, board type, cover) keeps moving, turning and hiding on its own. Pieces with a name or
+// userData, hidden pieces, instanced, multi-material and see-through meshes keep their own mesh. The originals stay, hidden.
 function freezeDeco(root, skip) {
   if (skip && skip(root)) return 0;
-  const bound = o => !!(o.name || Object.keys(o.userData).length || !o.visible || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || o.isLine || o.isPoints);
+  const bound = o => !!(o.name || Object.keys(o.userData).length || !o.visible || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || o.isLine || o.isPoints || !o.isMesh || o.children.length);
   const ok = o => o.isMesh && !bound(o) && !Array.isArray(o.material) && o.material && !o.material.transparent && o.geometry && o.geometry.attributes.position && !o.geometry.morphAttributes.position;
   const groups = new Map(), subs = [];
   root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert();
