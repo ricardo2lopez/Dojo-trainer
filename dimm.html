@@ -1821,12 +1821,22 @@ function loop() {
   }
   panels.forEach(p => { if (p.dirty && p.mesh.visible !== false) p.draw(); });
   if (recenterIn > 0 && --recenterIn === 0) recenter();
-  renderer.render(scene, camera);
+  if (FROZEN_DIRTY.size) refreeze(); renderer.render(scene, camera);
 }
 // ---------- frame rate: the fixed small meshes of every part are merged by material, so the Quest draws a few meshes
 // per part instead of hundreds (a low frame rate made the view shake). Only the plain meshes directly inside a group are merged
 // into that same group: every group (latch, board type, cover) keeps moving, turning and hiding on its own. Pieces with a name or
 // userData, hidden pieces, instanced, multi-material and see-through meshes keep their own mesh. The originals stay, hidden.
+const FROZEN_DIRTY = new Set();
+function refreeze() { // re-merge frozen meshes whose members were shown or hidden
+  FROZEN_DIRTY.forEach(m => { const list = m.userData.members.filter(o => o.userData.want); if (m.geometry) m.geometry.dispose();
+    if (!list.length) { m.geometry = new THREE.BufferGeometry(); m.visible = false; return; }
+    const inv = m.parent.matrixWorld.clone().invert(); m.parent.updateMatrixWorld(true);
+    const geos = list.map(o => { const g = o.geometry.clone(); g.applyMatrix4(inv.clone().multiply(o.matrixWorld)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; });
+    let mg = null; try { mg = mergeGeometries(geos, false); } catch (e) { mg = null; } geos.forEach(g => g.dispose());
+    m.geometry = mg || new THREE.BufferGeometry(); m.visible = !!mg; });
+  FROZEN_DIRTY.clear();
+}
 function freezeDeco(root, skip) {
   if (skip && skip(root)) return 0;
   const bound = o => !!(o.name || Object.keys(o.userData).length || !o.visible || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || o.isLine || o.isPoints || !o.isMesh || o.children.length);
@@ -1845,7 +1855,10 @@ function freezeDeco(root, skip) {
     const geos = list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; });
     let mg = null; try { mg = mergeGeometries(geos, false); } catch (e) { mg = null; } geos.forEach(g => g.dispose()); if (!mg) return;
     const m = new THREE.Mesh(mg, list[0].material); m.name = '__frozen'; m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; m.raycast = () => { }; m.renderOrder = list[0].renderOrder;
-    root.add(m); list.forEach(o => { o.visible = false; o.userData.frozen = true; }); saved += list.length - 1;
+    root.add(m); m.userData.members = list; m.userData.inv = inv;
+    // members stay in place but read as hidden, as before; showing or hiding one later re-merges this mesh, so per-module visibility still works
+    list.forEach(o => { o.userData.frozen = true; o.userData.want = true; Object.defineProperty(o, 'visible', { configurable: true, get: () => false, set: v => { v = !!v; if (v !== o.userData.want) { o.userData.want = v; FROZEN_DIRTY.add(m); } } }); });
+    saved += list.length - 1;
   });
   subs.forEach(c => { if (c.name !== '__frozen') saved += freezeDeco(c, skip); });
   return saved;

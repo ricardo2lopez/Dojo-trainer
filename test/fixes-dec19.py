@@ -99,11 +99,11 @@ with sync_playwright() as p:
     c, pg, errs = page(br, "rack.html")
     pg.evaluate("__R.setModule(__R.MODS.FULLT); __R.MODS.FULLT.start()"); pg.wait_for_timeout(2500)
     r = pg.evaluate("""(async()=>{ const R=__R, T=R.THREE, w=ms=>new Promise(r=>setTimeout(r,ms)), out={};
-      out.turned = R.S.yawT === Math.PI; await w(1500); out.rot = R.rackRoot.rotation.y;
+      out.turned = R.S.yawT === Math.PI; for (let i=0; i<60 && Math.abs(R.rackRoot.rotation.y-Math.PI)>0.01; i++) await w(250); out.rot = R.rackRoot.rotation.y; /* waits for the turn: slow software rendering */
       const g=R.CCG[0].g, p0=g.position.clone(); out.behind = p0.z < -0.45 && p0.z > -1.0 && Math.abs(p0.x) < 0.9;
       const H=R.mkFakeHand('right'); H.active=true; const gp=R.CART.grip.getWorldPosition(new T.Vector3()); H.pinch.copy(gp); H.tipP=gp.clone(); H.hit=null; H.cand=null; R.pinchStart(H); out.grab=!!H.cartDrag;
-      const pr=R.rackRoot.localToWorld(R.rackRoot.worldToLocal(gp.clone()).add(new T.Vector3(0,0,-0.3))); H.pinch.copy(pr); await w(400); out.moved = g.position.z < p0.z - 0.25 && Math.abs(R.CART.off.z + 0.3) < 0.01;
-      const into=R.rackRoot.localToWorld(R.rackRoot.worldToLocal(gp.clone()).add(new T.Vector3(-0.5,0,0.9))); H.pinch.copy(into); await w(400); const o=R.CART.off, x0=0.54+o.x-0.25, z0=-0.8+o.z-0.2; out.notInRack = !(x0+0.5 > -0.32 && x0 < 0.32 && z0+0.4 > -0.47 && z0 < 0.47);
+      const pr=R.rackRoot.localToWorld(R.rackRoot.worldToLocal(gp.clone()).add(new T.Vector3(0,0,-0.3))); H.pinch.copy(pr); for (let i=0; i<30 && Math.abs(R.CART.off.z + 0.3) >= 0.01; i++) await w(200); out.moved = g.position.z < p0.z - 0.25 && Math.abs(R.CART.off.z + 0.3) < 0.01;
+      const into=R.rackRoot.localToWorld(R.rackRoot.worldToLocal(gp.clone()).add(new T.Vector3(-0.5,0,0.9))); H.pinch.copy(into); await w(2500); const o=R.CART.off, x0=0.54+o.x-0.25, z0=-0.8+o.z-0.2; out.notInRack = !(x0+0.5 > -0.32 && x0 < 0.32 && z0+0.4 > -0.47 && z0 < 0.47);
       R.pinchEnd(H); out.released = !H.cartDrag; return out; })()""")
     print("rack", json.dumps(r))
     ok(f"rack level 4: the rack turns by itself to its rear ({r['rot']:.2f} rad)", r["turned"] and abs(r["rot"] - 3.1416) < 0.05)
