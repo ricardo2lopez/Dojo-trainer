@@ -33,6 +33,13 @@ with sync_playwright() as p:
     # labels: far ones not drawn, near ones drawn
     lab = pg.evaluate("(()=>{ const R=__R; const c=R.camera.getWorldPosition(new R.THREE.Vector3()); let near=0, far=0, bad=0; R.LABELS.forEach(m=>{ const d=m.getWorldPosition(new R.THREE.Vector3()).distanceTo(c), on=m.layers.isEnabled(0); if(d<m.userData.lodFar) { near++; if(!on) bad++; } else { far++; if(on) bad++; } }); return {near, far, bad}; })()")
     ok(lab['bad'] == 0 and lab['far'] > 0, f"labels drawn only when near enough to read {lab}")
+    # touch: in Guided the lit part wins within 3 cm, even with another part nearer; reach is about 1 cm
+    pg.evaluate("(()=>{ const R=__R; R.setModule(R.GUIDED2); try{ R.globalClick('start'); }catch(e){} })()"); pg.wait_for_timeout(2500)
+    r = pg.evaluate("""(()=>{ const R=__R,T=R.THREE; R.S.esd.worn=true; R.S.module.phase='run'; R.S.module.i=R.STEPS2.findIndex(s=>s.board===R.PARTS.bbR); R.S.module.update && R.S.module.update(0.016); const H=R.mkFakeHand('right'); H.active=true;
+      const g=R.PARTS.bbR, o=R.PARTS.bbL; const pg=g.getWorldPosition(new T.Vector3()), po=o.getWorldPosition(new T.Vector3()); H.pinch.copy(pg.clone().lerp(po,0.6)); H.pinch.y += 0.015;
+      const c=R.candidate(H); const d=(x)=>{ const b=new T.Box3().setFromObject(x); return b.distanceToPoint(H.pinch); }; return { cand: c && c.userData.part, dR: +d(g).toFixed(3), dL: +d(o).toFixed(3) }; })()""")
+    print(r)
+    ok(r['cand'] == 'bbR', f"Guided: the lit part (R-BB) is taken even when the hand is nearer the L-BB {r}")
     # AMC cable bracket: it covers the R-BB and DC-SCM places, so it goes back in module 2 after them
     pg.evaluate("(()=>{ const R=__R; R.setModule(R.GUIDED2); try{ R.globalClick('start'); }catch(e){} })()"); pg.wait_for_timeout(2500)
     st = pg.evaluate("""(()=>{ const R=__R, k2=R.STEPS2.map(s=>s.k), k1=R.STEPS.map(s=>s.k); return { amc: R.amc.userData.state, inSled: R.amc.parent===R.sledRoot, m1: k1.filter(k=>k==='amcI'||k==='amcF'), i: ['bbRS','dcsF','amcBI','amcBF','cAMC'].map(k=>k2.indexOf(k)) }; })()""")
@@ -52,6 +59,21 @@ with sync_playwright() as p:
     ok(r['took'] and r['placed'] == 'placed', f"the bracket can be put back in module 2 {r}")
     ok(r['bbTook'] and r['bbState'] in ('home', 'held'), f"with the bracket in, the R-BB cannot go in its place {r['bbState']}")
     ok(r['retook'] and r['back'] == 'park', f"the bracket with loose screws can be taken out again {r}")
+    # finished module 2: nothing outside the chassis walls or above the top covers; covers wait until every looped cable is routed
+    pg.evaluate("(()=>{ const R=__R; R.setModule(R.SOLO2); try{ R.globalClick('start'); }catch(e){} })()"); pg.wait_for_timeout(2500)
+    fin = pg.evaluate("""(()=>{ const R=__R, T=R.THREE; const nips=[]; R.scene.traverse(o=>{ if(o.userData && (o.userData.nipple||o.userData.header)) nips.push(o); });
+      for (const o of Object.values(R.PARTS)) { const u=o.userData, Tg=u.target; if (!(u.m2 || o===R.amc) || !Tg || !Tg.parent || u.cableEnd || u.qd || u.lplug || /^(ship|bin|tapeRoll|gbk|slack|oc|ioOld|kapton|cov)/.test(u.part||'')) continue; Tg.parent.add(o); o.position.copy(Tg.pos); o.quaternion.setFromEuler(new T.Euler(0, Tg.yaw||0, 0)); o.visible=true; u.state = u.fru ? 'seated' : 'placed'; u.q=1; }
+      for (const c of R.CAB) for (const e of c.ends) R.insSet(e, R.J[e.userData.want], 1);
+      for (const o of Object.values(R.PARTS)) { const u=o.userData; if (!(u.qd||u.uqd) || u.state==='latched') continue; const t=nips.find(x=>(x.userData.nipple||x.userData.header)===u.want && !x.userData.occupant); if (t) R.insSet(o, t, 1); }
+      const cv=R.PARTS.covR, Tg=cv.userData.target; cv.position.copy(new T.Vector3()); R.sledRoot.attach(cv); cv.position.copy(Tg.pos).add(new T.Vector3(0,0,0.01)); cv.quaternion.setFromEuler(new T.Euler(0,Tg.yaw||0,0)); cv.userData.state='held';
+      const r = R.placeOnTarget(cv); return { blocked: r === 'x', unrouted: R.ROUTED.filter(c=>!c.routed).length }; })()""")
+    ok(fin['blocked'] and fin['unrouted'] > 0, f"top cover blocked while cables still loop over the fans {fin}")
+    pg.evaluate("__R.ROUTED.forEach(c=>{ c.routed=true; c.cords.forEach(cd=>cd.rsig=''); })"); pg.wait_for_timeout(2500)
+    outside = pg.evaluate("""(()=>{ const R=__R,T=R.THREE,sr=R.sledRoot, W2=0.265, D2=0.24; sr.updateMatrixWorld(true); const inv=sr.matrixWorld.clone().invert(), v=new T.Vector3(), out=[];
+      R.scene.traverse(o=>{ if(!o.isMesh || !o.visible || !/Tube/.test(o.geometry.type) || !o.geometry.attributes.position) return; let vis=true; for(let q=o;q;q=q.parent) if(!q.visible) vis=false; if(!vis) return; const pa=o.geometry.attributes.position; let bad=0, inside=0;
+        for(let i=0;i<pa.count;i+=3){ v.fromBufferAttribute(pa,i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); const inFoot=Math.abs(v.x)<W2+0.1 && Math.abs(v.z)<D2+0.1 && v.y>-0.02 && v.y<0.2; if(!inFoot) continue; inside++; const ex=Math.max(Math.abs(v.x)-W2, Math.abs(v.z)-D2, v.y-0.062); if(ex>bad) bad=ex; }
+        if (inside && bad>0.004) { const h=R.HOSES.find(h=>h.mesh===o), cc=R.CAB.find(c=>c.cords.some(cd=>cd.mesh===o)); out.push(o.material.color.getHexString()+':'+bad.toFixed(3)+(h?' hose cp='+(h.cp.userData.part||h.cp.name)+' end='+(h.end.userData.part||h.end.name)+' via='+!!h.via:'')+(cc?' cab '+cc.id:'')+(!h&&!cc?' static':'')); } }); return out; })()""")
+    ok(not outside, f"finished module 2: no hose or cable outside the walls or above the covers {outside[:6]}")
     ok(not errs, f"no page errors {errs[:3]}")
     br.close()
 srv.terminate()

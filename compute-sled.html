@@ -64,8 +64,8 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.xr.enabled = true;
 // frame rate first: a dropped frame in the headset looks like the whole scene shaking
-renderer.xr.setFramebufferScaleFactor(1.2);
-try { renderer.xr.setFoveation(0.35); } catch (e) { }
+renderer.xr.setFramebufferScaleFactor(1.0);
+try { renderer.xr.setFoveation(0.8); } catch (e) { }
 document.getElementById('app').appendChild(renderer.domElement);
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 const PANEL_R = 2;
@@ -1201,10 +1201,10 @@ function canTake(o, inp) {
   return false;
 }
 const GRABBABLE = () => S.mod === 2 ? [strap, drvT10, drvT20, ...handles, ...M2GRAB()] : [strap, drvT10, drvT20, tool, manRet, manSup, amc, dcp, ccp, capFrame, carrier, ...DIMMS, ...QDS.filter(q => !q.userData.m2), ...LPLUGS.filter(q => !q.userData.m2), ...MBH, ...TABS, ...handles];
-const GRAB_MM = 0.006, KEEP_MM = 0.016;
+const GRAB_MM = 0.011, KEEP_MM = 0.018; // reach: hand tracking moves about 1 cm, so a part takes within about 1 cm of its surface
 const _head = new THREE.Vector3();
 // the touch margin grows with the distance from the eyes (tracking is less precise with the arm stretched)
-function grabR(inp) { if (inp.isHand === false && inp.kind === 'xr') return 0.012; camera.getWorldPosition(_head); const d = _head.distanceTo(inp.pinch); return Math.min(0.02, GRAB_MM + Math.max(0, d - 0.35) * 0.025); }
+function grabR(inp) { if (inp.isHand === false && inp.kind === 'xr') return 0.012; camera.getWorldPosition(_head); const d = _head.distanceTo(inp.pinch); return Math.min(0.024, GRAB_MM + Math.max(0, d - 0.35) * 0.025); }
 const keepR = inp => Math.max(KEEP_MM, grabR(inp) + 0.01);
 function localBox(o) {
   if (o.userData.lbb) return o.userData.lbb;
@@ -1228,6 +1228,10 @@ function hugBox(mesh, o, pad) {
 }
 function candidate(inp) {
   const p = inp.pinch, R = grabR(inp); let best = null, bd = 1e9;
+  // Guided: the part lit in yellow wins when the hand is within 3 cm of it, even if another part is nearer
+  if (S.module && S.module.guided && S.module.phase === 'run' && GUIDE.parts && GUIDE.parts.length) {
+    for (const o of GUIDE.parts) { if (!o || !o.visible || o.userData.heldBy || !canTake(o, inp)) continue; const d = surfDist(o, p); if (d <= 0.03 && d < bd) { bd = d; best = o; } }
+    if (best) return best; }
   for (const o of GRABBABLE()) { if (!canTake(o, inp)) continue; const d = surfDist(o, p); if (d <= R && d < bd) { bd = d; best = o; } }
   return best;
 }
@@ -1772,14 +1776,18 @@ function looseRelease(o) {
 }
 
 // ---------- hoses and leak cords: a soft curve from the cold plate outlet to the coupling ----------
+// hoses and cables between two points inside the chassis stay under the top covers: their bends are kept below the cover
+const _cy = new THREE.Vector3();
+function inChassisW(p) { _cy.copy(p); sledRoot.worldToLocal(_cy); return Math.abs(_cy.x) < CH.W / 2 && Math.abs(_cy.z) < CH.D / 2 && _cy.y > -0.02; }
+function underCover(r, ...pts) { pts.forEach(p => { _cy.copy(p); sledRoot.worldToLocal(_cy); const top = CH.H - 0.006 - r; if (_cy.y > top) { _cy.y = top; p.copy(sledRoot.localToWorld(_cy)); } }); }
 function updateHoses() {
   HOSES.forEach(h => {
     const a = W(h.cp, h.outletL), b = W(h.end, h.endL), sig = a.x.toFixed(4) + a.y.toFixed(4) + a.z.toFixed(4) + b.x.toFixed(4) + b.y.toFixed(4) + b.z.toFixed(4);
     if (sig === h.sig) return; h.sig = sig;
     // leave the outlet along its own direction and enter the coupling along its axis: the hose makes an S, like the photos
     const L = a.distanceTo(b), k = Math.min(0.06, Math.max(0.01, L * 0.4)), od = (h.outDir ? h.outDir.clone().transformDirection(h.cp.matrixWorld) : V3(0, 1, 0)), ed = V3(0, 1, 0).applyQuaternion(h.end.getWorldQuaternion(new THREE.Quaternion()));
-    const m1 = a.clone().addScaledVector(od, k), m2 = b.clone().addScaledVector(ed, k * 0.9);
-    const c = (h.via && h.cp.userData.state === 'placed' && h.end.userData.state !== 'rest') ? new THREE.CatmullRomCurve3([a, m1, ...h.via.map(v => W(mb, v)), m2, b], false, 'centripetal') : new THREE.CubicBezierCurve3(a, m1, m2, b), g = new THREE.TubeGeometry(c, 20, h.r, 8, false); h.mesh.geometry.dispose(); h.mesh.geometry = station.worldToLocal ? g : g;
+    const m1 = a.clone().addScaledVector(od, k), m2 = b.clone().addScaledVector(ed, k * 0.9); if (S.mod === 2 && inChassisW(a) && inChassisW(b)) underCover(h.r, m1, m2);
+    const c = (h.via && h.cp.userData.state === 'placed' && h.end.userData.state !== 'rest') ? new THREE.CatmullRomCurve3([a, m1, ...h.via.map(v => { const q = W(mb, v); if (S.mod === 2) underCover(h.r + 0.003, q); return q; }), m2, b], false, 'centripetal') : new THREE.CubicBezierCurve3(a, m1, m2, b), g = new THREE.TubeGeometry(c, 20, h.r, 8, false); h.mesh.geometry.dispose(); h.mesh.geometry = station.worldToLocal ? g : g;
     h.mesh.matrixAutoUpdate = false; h.mesh.matrix.copy(station.matrixWorld).invert(); h.mesh.matrixWorldNeedsUpdate = true;
   });
 }
@@ -1851,6 +1859,7 @@ S.mod = 1;
 Object.assign(MSG, {
   hostFirst: SX2('That port is on a part that is not installed yet.', 'Ese puerto esta en una pieza que todavia no esta instalada.'),
   fansOut: SX2('Take out the fans above the PDB first.', 'Primero saca los ventiladores que estan sobre el PDB.'),
+  routeFirst: SX2('A cable still loops over the fans. Put its sleeve in its channel in the fan wall first, then close the cover.', 'Un cable todavia pasa por encima de los ventiladores. Primero mete su manga en su canal de la pared de ventiladores y luego cierra la tapa.'),
   amcCovers: SX2('The AMC cable bracket covers this place. It goes in after the R-BB and the DC-SCM: take the bracket out first.', 'El soporte de cables AMC tapa este lugar. Va despues del R-BB y del DC-SCM: primero saca el soporte.'),
   pdbFirstFan: SX2('The fan connects to the PDB: install the PDB first.', 'El ventilador se conecta al PDB: primero instala el PDB.'),
   kapton: SX2('Peel off the Kapton tape from the battery holder first.', 'Primero quita la cinta Kapton del porta pila.'),
@@ -2018,6 +2027,7 @@ function placeOnTarget(o) {
   if (u.part === 'nicCard' && !(m2fastened('ioN') && m2fastened('pad'))) { block(MSG.nicAsm); return 'x'; }
   if (u.part === 'paddleBr' && nicCard.userData.state !== 'placed') { block(MSG.nicAsm); return 'x'; }
   if (u.part && u.part.startsWith('hold') && !(m2loose('hdo' + u.ainic) && ['J2', 'J16'].every(n => !CAB.some(c => c.ends.some(en => en.userData.want === 'AINIC' + u.ainic + '_' + n && en.userData.state === 'latched'))) && AQD[u.ainic * 2].userData.state !== 'latched')) { block(MSG.holdPrep); return 'x'; }
+  if ((u.part === 'covR' || u.part === 'covF') && ROUTED.some(c => !c.routed && c.ends.some(e => e.userData.state === 'latched'))) { block(MSG.routeFirst); return 'x'; } // looped cables would stick out through the cover
   if (u.part && u.part.startsWith('duct')) { const i = +u.part.slice(-1); if (!UQD.filter(q => q.userData.cp === EAMS[i]).every(q => q.userData.state === 'latched')) { block(MSG.uqdFirst); return 'x'; } }
   const a = allow('place', { o }); if (a !== true) { block(a); return 'x'; }
   u.state = 'placed'; animTo(o, T.parent, T.pos, qYaw(T.yaw), 0.22, () => { SND.seat(); }); logEv('place', { id: u.part }); note('place', { o }); return true;
@@ -2127,7 +2137,7 @@ function updateCables(dt) {
       const t = W(L).add(V3(0.025 * (k + 1) * (k % 2 ? 1 : -1), 0.0, 0.05)); t.y = Math.max(_floorY(), Math.min(t.y - 0.06, W(L).y)); const cur = W(e); cur.lerp(t, Math.min(1, dt * 6)); setWorldPose(e, cur); });
     c.cords.forEach(cd => { if (!out) { cd.mesh.visible = false; return; } cd.mesh.visible = true; const a = W(cd.a, V3(0, 0.004, 0)), b = W(cd.b, V3(0, 0.004, 0));
       const sig = a.x.toFixed(3) + a.y.toFixed(3) + a.z.toFixed(3) + b.x.toFixed(3) + b.y.toFixed(3) + b.z.toFixed(3); if (sig === cd.sig) return; cd.sig = sig;
-      const m = a.clone().add(b).multiplyScalar(0.5); m.y = Math.max(_floorY() + 0.004, Math.min(a.y, b.y) - 0.02);
+      const m = a.clone().add(b).multiplyScalar(0.5); m.y = Math.max(_floorY() + 0.004, Math.min(a.y, b.y) - 0.02); if (inChassisW(a) && inChassisW(b)) { _cy.copy(m); sledRoot.worldToLocal(_cy); _cy.y = Math.max(0.006, Math.min(sledRoot.worldToLocal(a.clone()).y, sledRoot.worldToLocal(b.clone()).y) - 0.004); m.copy(sledRoot.localToWorld(_cy)); underCover(c.leak ? 0.0018 : 0.003, m); } // inside the chassis: the cable lies on the chassis floor, under the covers
       const g = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, m, b), 12, c.leak ? 0.0018 : 0.003, 5, false); cd.mesh.geometry.dispose(); cd.mesh.geometry = g; cd.mesh.matrixAutoUpdate = false; cd.mesh.matrix.copy(station.matrixWorld).invert(); cd.mesh.matrixWorldNeedsUpdate = true; });
   });
 }
@@ -2465,13 +2475,52 @@ function globalClick(id) {
 mainP.onClick = sideP.onClick = globalClick;
 
 // ---------- the work instruction page on the side panel ----------
+// ---------- WI: where each cable goes, under the photo: the list "from -> to" and a top view of the sled with the ports and the route ----------
+const MAPPARTS = [['mb', 'MB'], ['bbL', 'L-BB'], ['bbR', 'R-BB'], ['pdbL', 'L-PDB'], ['pdbR', 'R-PDB'], ['eam0', 'EAM0'], ['eam1', 'EAM1'], ['eam2', 'EAM2'], ['eam3', 'EAM3'], ['ainic0', 'AINIC0'], ['ainic1', 'AINIC1'], ['dcscm', 'DC-SCM'], ['e1s', 'E1.S'], ['amcMod', 'AMC'], ['nicCard', 'NIC'], ['paddle', 'PADDLE']];
+function sledLocal(o) { if (!o) return null; sledRoot.updateMatrixWorld(true); o.updateMatrixWorld(true); return sledRoot.worldToLocal(o.getWorldPosition(new THREE.Vector3())); }
+function partFoot(o) { // footprint in sled coordinates: where it is, or where it goes
+  const t = o.userData.target, bb = localBox(o), sz = bb.getSize(new THREE.Vector3());
+  const inSled = isUnder(o, sledRoot) && o.visible !== false; let c;
+  if (inSled) c = sledLocal(o); else if (t && t.pos && (!t.parent || t.parent === sledRoot)) c = t.pos.clone(); else return null;
+  const yaw = inSled ? new THREE.Euler().setFromQuaternion(o.getWorldQuaternion(new THREE.Quaternion()).premultiply(sledRoot.getWorldQuaternion(new THREE.Quaternion()).invert())).y : (t.yaw || 0);
+  const sw = Math.abs(Math.cos(yaw)) > 0.7; return { x: c.x, z: c.z, w: sw ? sz.x : sz.z, d: sw ? sz.z : sz.x };
+}
+function portInSled(j) { // where the port is (or will be, once its board is in its place), in sled coordinates
+  if (!j) return null; let o = j; while (o && !(o.userData.part && PARTS[o.userData.part] === o)) o = o.parent; if (!o || isUnder(o, sledRoot)) return sledLocal(j);
+  const t = o.userData.target; if (!t || !t.pos) return null; o.updateMatrixWorld(true); const l = o.worldToLocal(j.getWorldPosition(new THREE.Vector3()));
+  return l.applyAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw || 0).add(t.pos); }
+function connSection(p, y, ends, boards = []) {
+  const es = LANG === 'es', w = p.pxW, x = p.x, bn = boards.map(o => (MAPPARTS.find(([k]) => PARTS[k] === o) || [0, '?'])[1]);
+  if (ends.length) { p.text(es ? 'Conexion: de -> a' : 'Connection: from -> to', 24, y, 24, '#7fd1ff', 700); y += 32; y = p.text(ends.map(n => n.replace(/_/, ' ')).join('  ->  '), 30, y, 25, '#ffe066', 700, w - 60) + 8; }
+  else { p.text(es ? 'Donde va' : 'Where it goes', 24, y, 24, '#7fd1ff', 700); y += 32; y = p.text((es ? 'De la mesa  ->  ' : 'From the bench  ->  ') + bn.join(', ') + (es ? ' en el sled (amarillo)' : ' in the sled (yellow)'), 30, y, 25, '#ffe066', 700, w - 60) + 8; }
+  // top view of the sled (front of the sled at the bottom, as you stand at the bench)
+  const X0 = -CH.W / 2, X1 = CH.W / 2, Z0 = -CH.D / 2, Z1 = CH.D / 2; // chassis outline (sled frame)
+  const mw = w - 48, mh = Math.min(430, p.pxH - y - 330, mw * (Z1 - Z0) / (X1 - X0)), sc = Math.min(mw / (X1 - X0), mh / (Z1 - Z0)), ox = 24 + (mw - (X1 - X0) * sc) / 2, oy = y;
+  const PX = v => ox + (v - X0) * sc, PZ = v => oy + (v - Z0) * sc;
+  x.fillStyle = '#16202b'; x.fillRect(ox, oy, (X1 - X0) * sc, (Z1 - Z0) * sc); x.strokeStyle = '#7f8c99'; x.lineWidth = 3; x.strokeRect(ox, oy, (X1 - X0) * sc, (Z1 - Z0) * sc);
+  x.font = '600 17px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (const [k, nm] of MAPPARTS) { const o = PARTS[k]; if (!o) continue; const f = partFoot(o); if (!f) continue; const tgt = boards.includes(o), hit = tgt || ends.some(e => e.startsWith(nm + '_') || (nm === 'NIC' && e.startsWith('Leni')));
+    x.fillStyle = tgt ? '#6b5a12' : hit ? '#2a5a86' : '#2a3542'; x.strokeStyle = tgt ? '#ffd400' : hit ? '#7fd1ff' : '#5b6b7a'; x.lineWidth = 2; x.fillRect(PX(f.x - f.w / 2), PZ(f.z - f.d / 2), f.w * sc, f.d * sc); x.strokeRect(PX(f.x - f.w / 2), PZ(f.z - f.d / 2), f.w * sc, f.d * sc);
+    x.fillStyle = hit ? '#ffffff' : '#7d8d9c'; x.font = hit ? '800 19px sans-serif' : '600 13px sans-serif'; x.fillText(nm, PX(f.x), PZ(f.z) + (hit ? 14 : 0)); }
+  let pts = ends.map(n => portInSled(J[n])).filter(Boolean); const cabR = ends.length && ROUTED.find(c => c.ends.map(e => e.userData.want).join() === ends.join());
+  const chP = cabR && cabR.via !== undefined ? new THREE.Vector3(CHX[cabR.via], 0, FANZ) : null; const route = chP && pts.length > 1 ? [pts[0], chP, ...pts.slice(1)] : pts;
+  if (route.length > 1) { x.strokeStyle = '#ffd400'; x.lineWidth = 5; x.setLineDash([14, 8]); x.beginPath(); route.forEach((q, i) => i ? x.lineTo(PX(q.x), PZ(q.z)) : x.moveTo(PX(q.x), PZ(q.z))); x.stroke(); x.setLineDash([]); }
+  if (chP) { x.fillStyle = '#7fd1ff'; x.fillRect(PX(chP.x) - 12, PZ(chP.z) - 7, 24, 14); x.font = '700 15px sans-serif'; x.fillText(es ? 'canal' : 'channel', PX(chP.x), PZ(chP.z) + 20); }
+  pts.forEach((q, i) => { x.fillStyle = '#ffd400'; x.beginPath(); x.arc(PX(q.x), PZ(q.z), 15, 0, 7); x.fill(); x.fillStyle = '#111'; x.font = '800 18px sans-serif'; x.fillText(String(i + 1), PX(q.x), PZ(q.z) + 1);
+    const lb = ends[i].split('_').slice(1).join('_'); x.font = '700 16px sans-serif'; const tw = x.measureText(lb).width, lx = PX(q.x) + 19 + tw / 2 + 4 > ox + (X1 - X0) * sc ? PX(q.x) - 19 - tw / 2 - 4 : PX(q.x) + 19 + tw / 2 + 4;
+    x.fillStyle = 'rgba(10,14,20,0.85)'; x.fillRect(lx - tw / 2 - 4, PZ(q.z) - 11, tw + 8, 22); x.fillStyle = '#ffe066'; x.fillText(lb, lx, PZ(q.z) + 1); });
+  x.fillStyle = '#9fb0c0'; x.font = '600 16px sans-serif'; x.fillText(es ? 'FRENTE DEL SLED (tu lado)' : 'SLED FRONT (your side)', ox + (X1 - X0) * sc / 2, oy + (Z1 - Z0) * sc + 14);
+  x.textAlign = 'left'; x.textBaseline = 'alphabetic'; return oy + (Z1 - Z0) * sc + 32;
+}
 function wiPage(p, key, stepNo) {
   const P = WIP[key]; if (!P) return; const es = LANG === 'es', w = p.pxW;
   p.text((P.of ? 'WI-CS-02  ' : 'WI-CS-01  ') + (es ? 'Operacion' : 'Operation') + ' ' + P.op + ' / ' + (P.of || 10), 24, 18, 22, '#7fd1ff', 700);
   let y = p.text(tx(P.h), 24, 48, 34, C_HI, 800, w - 48) + 4;
   const im = P.img && photo(P.img);
-  if (im) { const iw = w - 48, ih = iw * im.naturalHeight / im.naturalWidth; p.x.drawImage(im, 24, y, iw, ih); p.x.strokeStyle = 'rgba(127,209,255,0.4)'; p.x.lineWidth = 2; p.x.strokeRect(24, y, iw, ih); y += ih + 12; }
+  const wst = (typeof STEPS2 !== 'undefined' ? STEPS2 : []).filter(st => st.wi === key), cabKey = (wst.find(st => st.cab) || {}).cab, boards = wst.map(st => st.board).filter(o => o && MAPPARTS.some(([k]) => PARTS[k] === o));
+  if (im) { let iw = w - 48, ih = iw * im.naturalHeight / im.naturalWidth; if ((cabKey || boards.length) && ih > p.pxH * 0.33) { ih = p.pxH * 0.33; iw = ih * im.naturalWidth / im.naturalHeight; } p.x.drawImage(im, 24 + (w - 48 - iw) / 2, y, iw, ih); p.x.strokeStyle = 'rgba(127,209,255,0.4)'; p.x.lineWidth = 2; p.x.strokeRect(24 + (w - 48 - iw) / 2, y, iw, ih); y += ih + 12; }
   else if (P.img) { p.x.fillStyle = '#18222d'; p.x.fillRect(24, y, w - 48, 300); p.text(es ? 'Cargando imagen...' : 'Loading picture...', 40, y + 130, 24, C_DIM); y += 312; }
+  if (cabKey) y = connSection(p, y, cabKey.ends.map(e => e.userData.want)); else if (boards.length) y = connSection(p, y, [], boards);
   p.text(es ? 'Puntos clave' : 'Key points', 24, y, 24, '#7fd1ff', 700); y += 32;
   P.kp.forEach((k, i) => { y = p.text(`${i + 1}.  ${tx(k)}`, 30, y, 25, '#e8eef4', 600, w - 60) + 4; });
   y += 6; p.x.fillStyle = '#22303f'; p.x.beginPath(); p.x.roundRect(24, y, w - 48, 52, 10); p.x.fill();
@@ -2494,8 +2543,8 @@ const HOME = {
     const es = LANG === 'es';
     if ((S.homeMod || 1) === 2 || S.mod === 2) { let y = p.text(es ? 'Modulo 2 - Sled completo' : 'Module 2 - Full sled', 24, 20, 32, '#7fd1ff', 800, p.pxW - 48) + 8; (es ? M2LIST.es : M2LIST.en).forEach(s => { y = p.text(s, 30, y, 24, '#e8eef4', 600, p.pxW - 60) + 2; }); const im = photo('s104'); if (im) { const iw = p.pxW - 48, ih = iw * im.naturalHeight / im.naturalWidth; p.x.drawImage(im, 24, p.pxH - ih - 24, iw, ih); } return; }
     let y = p.text(es ? 'Modulo 1 - Base del compute sled' : 'Module 1 - Compute sled base', 24, 20, 32, '#7fd1ff', 800, p.pxW - 48) + 8;
-    const L = es ? ['0. ESD en la mesa', '1. Inspeccion del chasis', '2. Manifolds de retorno y suministro', '3. Quitar el soporte AMC', '4. Tarjeta madre', '5. Reinstalar el soporte AMC', '6. Abrir los seguros de DIMM', '7. CPU', '8. Cold plate de DIMM', '9. Cold plate de CPU', '10. 16 DIMM con la herramienta']
-      : ['0. ESD at the bench', '1. Chassis inspection', '2. Return and supply manifolds', '3. Remove the AMC bracket', '4. Motherboard', '5. Reinstall the AMC bracket', '6. Open the DIMM latches', '7. CPU', '8. DIMM cold plate', '9. CPU cold plate', '10. 16 DIMMs with the tool'];
+    const L = es ? ['0. ESD en la mesa', '1. Inspeccion del chasis', '2. Manifolds de retorno y suministro', '3. Quitar el soporte AMC', '4. Tarjeta madre (el soporte AMC se queda afuera)', '5. Abrir los seguros de DIMM', '6. CPU', '7. Cold plate de DIMM', '8. Cold plate de CPU', '9. 16 DIMM con la herramienta']
+      : ['0. ESD at the bench', '1. Chassis inspection', '2. Return and supply manifolds', '3. Remove the AMC bracket', '4. Motherboard (the AMC bracket stays out)', '5. Open the DIMM latches', '6. CPU', '7. DIMM cold plate', '8. CPU cold plate', '9. 16 DIMMs with the tool'];
     L.forEach(s => { y = p.text(s, 30, y, 28, '#e8eef4', 600) + 4; });
     y += 14; p.text(es ? 'Modulo 2 (despues): bridge boards, E1.S, DC-SCM, AMC, NIC, ventiladores, PDB, AINIC, EAM y cables.' : 'Module 2 (later): bridge boards, E1.S, DC-SCM, AMC, NIC, fans, PDB, AINIC, EAMs and cables.', 24, y, 22, C_DIM, 500, p.pxW - 48);
     const im = photo('s104'); if (im) { const iw = p.pxW - 48, ih = iw * im.naturalHeight / im.naturalWidth; p.x.drawImage(im, 24, p.pxH - ih - 24, iw, ih); }
@@ -2626,7 +2675,7 @@ function makeRun(solo, mod = 1) {
 }
 const GUIDED = makeRun(false), SOLO = makeRun(true);
 const M2D = { m1: X2('Touchpoints and keep out zones, fans and PDBs, EAMs and the gauge, cables, leak ropes, DIMM removal, covers', 'Puntos de contacto y zonas prohibidas, ventiladores y PDB, EAM y gauge, cables, cuerdas de fuga, quitar DIMM, tapas'), m2: X2('The whole module 2, step by step, from bridge boards to top covers', 'Todo el modulo 2, paso a paso, de bridge boards a tapas'), m3: X2('Module 2 with no help, against the standard time; defects are counted', 'Modulo 2 sin ayuda, contra el tiempo estandar; se cuentan defectos') };
-const M2LIST = { en: ['1. Bridge boards L and R', '2. E1.S', '3. DC-SCM', '4. AMC cable and AMC', '5. Leni FE NIC', '6. Fans out', '7. PDB-L and PDB-R', '8. Fans in', '9. AINIC0 and AINIC1', '10. 4 EAMs, UQD04 and gauge', '11. QD seal airducts', '12. Cable #1 Barklip', '13. Leak rope extensions', '14. Data and power cables', '15. AINIC hold-down brackets', '16. Top covers'], es: ['1. Bridge boards L y R', '2. E1.S', '3. DC-SCM', '4. Cable AMC y AMC', '5. Leni FE NIC', '6. Sacar ventiladores', '7. PDB-L y PDB-R', '8. Regresar ventiladores', '9. AINIC0 y AINIC1', '10. 4 EAM, UQD04 y gauge', '11. Airducts de sello QD', '12. Cable #1 Barklip', '13. Extensiones de cuerda de fuga', '14. Cables de datos y poder', '15. Brackets hold-down del AINIC', '16. Tapas'] };
+const M2LIST = { en: ['1. Bridge boards L and R', '2. E1.S', '3. DC-SCM, then the AMC bracket back in', '4. AMC cable and AMC', '5. Leni FE NIC', '6. Fans out', '7. PDB-L and PDB-R', '8. Fans in', '9. AINIC0 and AINIC1', '10. 4 EAMs, UQD04 and gauge', '11. QD seal airducts', '12. Cable #1 Barklip', '13. Leak rope extensions', '14. Data and power cables', '15. AINIC hold-down brackets', '16. Top covers'], es: ['1. Bridge boards L y R', '2. E1.S', '3. DC-SCM, luego regresa el soporte AMC', '4. Cable AMC y AMC', '5. Leni FE NIC', '6. Sacar ventiladores', '7. PDB-L y PDB-R', '8. Regresar ventiladores', '9. AINIC0 y AINIC1', '10. 4 EAM, UQD04 y gauge', '11. Airducts de sello QD', '12. Cable #1 Barklip', '13. Extensiones de cuerda de fuga', '14. Cables de datos y poder', '15. Brackets hold-down del AINIC', '16. Tapas'] };
 const LEARN2 = Object.assign({}, LEARN, { title: () => 'M2 ' + t('m1'), page: 0,
   enter() { S.mod = 2; resetBuild({}); this.page = 0; this.show(); },
   show() { const P = PAGES2[this.page]; setGuide({ parts: P.hi() }); speak(P.say); mainP.dirty = sideP.dirty = true; },
@@ -2689,12 +2738,12 @@ const isP = (o, ...ids) => !!o && ids.includes(o.userData.part);
 const ringAt = (o, L = V3(0, 0.01, 0), s = 1.2, y) => ({ p: W(o, L), s, y });
 const fruGhost = o => ({ o, parent: o.userData.target.parent, pos: pinsPos(o), yaw: o.userData.target.yaw });
 const drvG = d => d.userData.heldBy ? [] : [d];
-function sFru(k, wi, o, t, say) { return { k, wi, t, say, done: () => ['pins', 'seated'].includes(o.userData.state) && !ANIMS.some(a => a.o === o), acts: (kk, i) => (kk === 'grab' || kk === 'place') && i.o === o, guide: () => ({ parts: [o], ghost: fruGhost(o) }) }; }
+function sFru(k, wi, o, t, say) { return { k, wi, t, say, board: o, done: () => ['pins', 'seated'].includes(o.userData.state) && !ANIMS.some(a => a.o === o), acts: (kk, i) => (kk === 'grab' || kk === 'place') && i.o === o, guide: () => ({ parts: [o], ghost: fruGhost(o) }) }; }
 function sSlide(k, wi, o, t, say) { return { k, wi, t, say, done: () => o.userData.state === 'seated', acts: (kk, i) => (kk === 'slide' || kk === 'grab') && (i.o === o || (o.userData.handles && o.userData.handles.includes(i.o))), guide: () => ({ parts: o.userData.handles || [o] }) }; }
 function sScr(k, wi, key, drv, t, say) { return { k, wi, t, say, done: () => SCREWS.filter(s => s.k === key).every(s => !s.need || !s.need(s)), acts: (kk, i) => (kk === 'screw' || kk === 'placeScrew') && i.sc.k === key,
   guide: () => { const out = SCREWS.filter(s => s.k === key && s.st === 'out'); if (out.length) { const bin = SBINS.find(b => b.userData.btype === out[0].btype); return { parts: HSCREW.userData.heldBy ? [] : [bin], rings: out.map(s => ({ p: W(s.g, V3(0, 0.004, 0)), s: 1.3, y: 1 })) }; } return { parts: drvG(drv), rings: nextScrewRings(key) }; } }; }
-function sPlace(k, wi, o, t, say) { return { k, wi, t, say, done: () => o.userData.state === 'placed' && !ANIMS.some(a => a.o === o), acts: (kk, i) => (kk === 'grab' || kk === 'place') && i.o === o, guide: () => ({ parts: [o], ghost: { o, parent: o.userData.target.parent, pos: o.userData.target.pos, yaw: o.userData.target.yaw } }) }; }
-function sCable(c, wi, t, say, extra) { return { k: 'c' + c.id, wi, t, say, done: () => c.ends.every(e => e.userData.state === 'latched'), acts: (kk, i) => ((kk === 'grab' || kk === 'insert') && i.o && i.o.userData.cab === c) || (extra && extra(kk, i)),
+function sPlace(k, wi, o, t, say) { return { k, wi, t, say, board: o, done: () => o.userData.state === 'placed' && !ANIMS.some(a => a.o === o), acts: (kk, i) => (kk === 'grab' || kk === 'place') && i.o === o, guide: () => ({ parts: [o], ghost: { o, parent: o.userData.target.parent, pos: o.userData.target.pos, yaw: o.userData.target.yaw } }) }; }
+function sCable(c, wi, t, say, extra) { return { k: 'c' + c.id, wi, t, say, cab: c, done: () => c.ends.every(e => e.userData.state === 'latched'), acts: (kk, i) => ((kk === 'grab' || kk === 'insert') && i.o && i.o.userData.cab === c) || (extra && extra(kk, i)),
   guide: () => { const left = c.ends.filter(e => e.userData.state !== 'latched'); return { parts: left.filter(e => !e.userData.heldBy).slice(0, 2), rings: left.map(e => ringAt(J[e.userData.want], V3(0, 0.008, 0), 1)) }; } }; }
 function sUnlatch(k, wi, list, t, say) { return { k, wi, t, say, done: () => list.every(o => o.userData.state !== 'latched' && !o.userData.heldBy), acts: (kk, i) => kk === 'unlatch' && list.includes(i.o), guide: () => ({ parts: list.filter(o => o.userData.state === 'latched') }) }; }
 function sRelatch(k, wi, list, t, say) { return { k, wi, t, say, done: () => list.every(o => o.userData.state === 'latched'), acts: (kk, i) => (kk === 'grab' || kk === 'insert') && list.includes(i.o), guide: () => ({ parts: list.filter(o => o.userData.state !== 'latched'), rings: list.filter(o => o.userData.state !== 'latched').map(o => ringAt(o.userData.qd ? NIPPLES.find(n => n.userData.nipple === o.userData.want) : J[o.userData.want], V3(0, 0.02, 0), 1.2)) }) }; }
@@ -4260,11 +4309,21 @@ const PCB_PARTS_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, rough
     [P(PARTS.dcscm, 0.04, 0.066), '#2f7a3a'], [P(PARTS.nicCard, 0.13, 0.048), '#2f7a3a']];
   window.__RELIEF = list.map(([pcb, base], i) => pcb ? pcbRelief(pcb, base, 31 + i * 17) : -1); }
 const FROZEN_DIRTY = new Set();
+// plain-color pieces (no picture, no glow, solid) of different colours are merged together: the colour goes into the mesh itself
+const plainMat = m => m && m.isMeshStandardMaterial && !m.map && !m.normalMap && !m.emissiveMap && !m.alphaMap && !m.roughnessMap && !m.metalnessMap && !m.aoMap && !m.bumpMap && !m.lightMap && !m.vertexColors && !m.transparent && m.opacity === 1 && m.emissive.getHex() === 0 && m.depthWrite && m.colorWrite && !m.polygonOffset && !m.wireframe && !m.userData.live;
+const VC_MAT = new Map();
+function vcMat(m) { const k = Math.round(m.roughness * 10) + '|' + Math.round(m.metalness * 10) + '|' + m.side + '|' + m.flatShading; if (!VC_MAT.has(k)) VC_MAT.set(k, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: Math.round(m.roughness * 10) / 10, metalness: Math.round(m.metalness * 10) / 10, side: m.side, flatShading: m.flatShading, envMapIntensity: m.envMapIntensity })); return VC_MAT.get(k); }
+function memberGeo(o, inv, vc) {
+  const g = vc ? (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()) : o.geometry.clone(); g.applyMatrix4(inv.clone().multiply(o.matrixWorld));
+  for (const k of Object.keys(g.attributes)) if (!(vc ? ['position', 'normal'] : ['position', 'normal', 'uv', 'color']).includes(k)) g.deleteAttribute(k);
+  if (vc) { if (!g.attributes.normal) g.computeVertexNormals(); const c = o.material.color, a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); }
+  return g;
+}
 function refreeze() { // re-merge frozen meshes whose members were shown or hidden
   FROZEN_DIRTY.forEach(m => { const list = m.userData.members.filter(o => o.userData.want); if (m.geometry) m.geometry.dispose();
     if (!list.length) { m.geometry = new THREE.BufferGeometry(); m.visible = false; return; }
     const inv = m.parent.matrixWorld.clone().invert(); m.parent.updateMatrixWorld(true);
-    const geos = list.map(o => { const g = o.geometry.clone(); g.applyMatrix4(inv.clone().multiply(o.matrixWorld)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; });
+    const geos = list.map(o => memberGeo(o, inv, m.userData.vc));
     let mg = null; try { mg = mergeGeometries(geos, false); } catch (e) { mg = null; } geos.forEach(g => g.dispose());
     m.geometry = mg || new THREE.BufferGeometry(); m.visible = !!mg; });
   FROZEN_DIRTY.clear();
@@ -4277,16 +4336,16 @@ function freezeDeco(root, skip) {
   root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert();
   const walk = o => o.children.forEach(c => {
     if (bound(c)) { subs.push(c); return; }
-    if (ok(c)) { const g = c.geometry, key = c.material.uuid + '|' + Object.keys(g.attributes).sort().join(',') + (g.index ? 'i' : 'n') + (c.castShadow ? 's' : '') + (c.receiveShadow ? 'r' : ''); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(c); }
+    if (ok(c)) { const g = c.geometry, vc = plainMat(c.material), key = (vc ? 'vc|' + vcMat(c.material).uuid : c.material.uuid + '|' + Object.keys(g.attributes).sort().join(',') + (g.index ? 'i' : 'n')) + (c.castShadow ? 's' : '') + (c.receiveShadow ? 'r' : '') + '|' + c.renderOrder; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(c); }
     walk(c);
   });
   walk(root);
   let saved = 0;
   groups.forEach(list => {
     if (list.length < 2) return;
-    const geos = list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; });
+    const vc = plainMat(list[0].material), geos = list.map(m => memberGeo(m, inv, vc));
     let mg = null; try { mg = mergeGeometries(geos, false); } catch (e) { mg = null; } geos.forEach(g => g.dispose()); if (!mg) return;
-    const m = new THREE.Mesh(mg, list[0].material); m.name = '__frozen'; m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; m.raycast = () => { }; m.renderOrder = list[0].renderOrder;
+    const m = new THREE.Mesh(mg, vc ? vcMat(list[0].material) : list[0].material); m.userData.vc = vc; m.name = '__frozen'; m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; m.raycast = () => { }; m.renderOrder = list[0].renderOrder;
     root.add(m); m.userData.members = list; m.userData.inv = inv;
     // members stay in place but read as hidden, as before; showing or hiding one later re-merges this mesh, so per-module visibility still works
     list.forEach(o => { o.userData.frozen = true; o.userData.want = true; Object.defineProperty(o, 'visible', { configurable: true, get: () => false, set: v => { v = !!v; if (v !== o.userData.want) { o.userData.want = v; FROZEN_DIRTY.add(m); } } }); });
@@ -4391,7 +4450,7 @@ function overlayLang() {
 })();
 
 // ===================== TEST HOOKS =====================
-window.__R = { BAKE, m2Bake, LABELS, MREC, MODX, mrecStart, mrecFinish, CHANNELS, ROUTED, SLACKS, routeTry, CHX, FANX, LINE, lineStart, lineCall, PSTN, PAV, SBINS, HSCREW, outScrews, M2, CAB, CABBY, CABLES, LEAKX, EAMS, BLANKS, GBK, OCOV, UQD, AQD, ALP, DUCTS, HOLD, TAPES, RAMP, covR, covF, COVH, bbL, bbR, pdbL, pdbR, ainic0, ainic1, e1s, dcscm, amcMod, kapton, nicCard, ioOld, ioNew, paddle, paddleBr, nicCar, gauge, tapeRoll, drvPH1, drvPH2, drvT15, BINS, FANRACK, STEPS2, GUIDED2, SOLO2, LEARN2, pinsPos, fruSeat, fruPins, m2Desk, FANSLOT, setMod: m => { S.mod = m; }, THREE, S, B, tick, PARTS, SCREWS, LATCHES, SLOTS, DIMMS, NIPPLES, J, FANS, NFC, ROPE_PTS, mb, MBH, TABS, railFrame, forceFrame, capFrame, capTray, carrier, tool, drvT10, drvT20, strap, manRet, manSup, amc, dcp, ccp, QDS, LPLUGS, sledRoot, station, camera, scene, renderer,
+window.__R = { insSet, fruSeat, placeOnTarget, J, CAB, NIPPLES, HOSES, ROUTED, BAKE, m2Bake, LABELS, MREC, MODX, mrecStart, mrecFinish, CHANNELS, ROUTED, SLACKS, routeTry, CHX, FANX, LINE, lineStart, lineCall, PSTN, PAV, SBINS, HSCREW, outScrews, M2, CAB, CABBY, CABLES, LEAKX, EAMS, BLANKS, GBK, OCOV, UQD, AQD, ALP, DUCTS, HOLD, TAPES, RAMP, covR, covF, COVH, bbL, bbR, pdbL, pdbR, ainic0, ainic1, e1s, dcscm, amcMod, kapton, nicCard, ioOld, ioNew, paddle, paddleBr, nicCar, gauge, tapeRoll, drvPH1, drvPH2, drvT15, BINS, FANRACK, STEPS2, GUIDED2, SOLO2, LEARN2, pinsPos, fruSeat, fruPins, m2Desk, FANSLOT, setMod: m => { S.mod = m; }, THREE, S, B, tick, PARTS, SCREWS, LATCHES, SLOTS, DIMMS, NIPPLES, J, FANS, NFC, ROPE_PTS, mb, MBH, TABS, railFrame, forceFrame, capFrame, capTray, carrier, tool, drvT10, drvT20, strap, manRet, manSup, amc, dcp, ccp, QDS, LPLUGS, sledRoot, station, camera, scene, renderer,
   mkFakeHand, canTake, ALIGN, pinchStart, pinchEnd, mouse, deskHit, deskPick, mouseRay, inputs, xrHands, setModule, HOME, LEARN, GUIDED, SOLO, STEPS: STEPS1, mainP, sideP, globalClick, W, V3, startDrive, screwNeed, screwActive, expectedNext, restingDimm, MB, MBT, DIMM, DIMM_REST, slotX, SOCK, CARRIER_IN, insEntry, VOICE, panels, DM, deskCam, candidate, surfDist, grabR, wearStrap, setLang: l => { LANG = l; panels.forEach(p => p.dirty = true); } };
 
 // ===================== SOFT SHADOWS (one light over the bench, refreshed 15 times per second) =====================
@@ -4405,7 +4464,7 @@ let shadowN = 0;
 const _tick0 = tick;
 // in the headset there are no shadows: redrawing the shadow map every few frames made the view shake on the Quest (like the rack, no shadows there)
 const remat = () => scene.traverse(m => { if (m.material) (Array.isArray(m.material) ? m.material : [m.material]).forEach(x => x.needsUpdate = true); });
-renderer.xr.addEventListener('sessionstart', () => { renderer.shadowMap.enabled = false; remat(); });
+renderer.xr.addEventListener('sessionstart', () => { renderer.shadowMap.enabled = false; remat(); const xs = renderer.xr.getSession(); try { if (xs && xs.updateTargetFrameRate && xs.supportedFrameRates && [...xs.supportedFrameRates].includes(72)) xs.updateTargetFrameRate(72); } catch (e) { } }); // a steady 72 Hz: more time to draw each frame
 renderer.xr.addEventListener('sessionend', () => { renderer.shadowMap.enabled = true; renderer.shadowMap.needsUpdate = true; remat(); });
 function updateShadow() { if (renderer.xr.isPresenting) return; const c = W(sledRoot); dirL.target.position.copy(c); dirL.position.copy(c).add(new THREE.Vector3(-0.6, 1.6, 0.8)); dirL.target.updateMatrixWorld(); if (++shadowN % 4 === 0) renderer.shadowMap.needsUpdate = true; }
 renderer.setAnimationLoop(() => { const dt = Math.min(clock.getDelta(), 0.1); if (!TEST) tick(dt); updateShadow(); if (FROZEN_DIRTY.size) refreeze(); if (BAKE.pending && !--BAKE.pending) m2Bake(true); labelLod(); renderer.render(scene, camera); });
